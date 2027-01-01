@@ -6,16 +6,6 @@ export const BATCH_YEARS: readonly number[] = [
   2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027,
 ];
 
-export const TSHIRT_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'প্রয়োজন নেই'] as const;
-
-export const CULTURAL_INTERESTS = [
-  'হামদ ও নাত',
-  'কবিতা আবৃত্তি',
-  'স্মৃতিচারণ',
-  'কুইজ ও খেলা',
-  'দর্শক হিসেবে থাকব',
-] as const;
-
 export type PollCategory = 'date' | 'fee' | 'spot';
 
 export const POLL_CATEGORIES: readonly PollCategory[] = ['date', 'fee', 'spot'];
@@ -41,8 +31,6 @@ export interface StudentRegistration {
   occupation: string;
   memoryNote: string;
   photoURL: string;
-  tshirtSize: string;
-  culturalInterest: string;
   showNamePublicly: boolean;
   registrationCode: string;
   createdAt: FirestoreDate;
@@ -56,7 +44,6 @@ export interface PublicDirectoryEntry {
   batch: number;
   presentArea: string;
   photoURL: string;
-  culturalInterest: string;
   occupation: string;
   memoryNote: string;
   registrationCode: string;
@@ -130,8 +117,6 @@ export interface RegistrationPayload {
   occupation: string;
   memoryNote: string;
   photoURL: string;
-  tshirtSize: string;
-  culturalInterest: string;
   showNamePublicly: boolean;
 }
 

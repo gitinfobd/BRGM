@@ -120,7 +120,6 @@ export default function BatchRollCall({
         entry.registrationCode,
         entry.presentArea,
         entry.occupation,
-        entry.culturalInterest,
         String(entry.batch),
         toBengaliDigits(entry.batch),
       ]
@@ -457,14 +456,7 @@ export default function BatchRollCall({
                     </blockquote>
                   ) : null}
 
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/50 pt-2.5">
-                    {entry.culturalInterest.trim().length > 0 ? (
-                      <span className="rounded-full border border-brass/35 bg-brass-soft px-2.5 py-0.5 font-bn text-[11px] font-semibold text-brass-ink">
-                        আগ্রহ: {entry.culturalInterest}
-                      </span>
-                    ) : (
-                      <span />
-                    )}
+                  <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line/50 pt-2.5">
                     <span className="inline-flex items-center gap-1 font-bn text-[11px] text-muted">
                       <LockIcon size={11} className="shrink-0" />
                       <span>মোবাইল নম্বর গোপন</span>

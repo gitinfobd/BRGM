@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, completeRedirectSignIn, signOutCurrentUser } from '@/lib/firebase';
+import { auth, signOutCurrentUser } from '@/lib/firebase';
 import {
   exportRegistrationsCsv,
   formatFirebaseError,
@@ -18,10 +18,8 @@ import {
 } from '@/lib/firestore';
 import {
   BATCH_YEARS,
-  CULTURAL_INTERESTS,
   DEFAULT_REUNION_SETTINGS,
   POLL_CATEGORIES,
-  TSHIRT_SIZES,
   formatBdt,
   formatEventDate,
   formatTimestamp,
@@ -253,67 +251,10 @@ export function AdminDashboard({
         row.presentAddress.toLowerCase().includes(needle) ||
         row.registrationCode.toLowerCase().includes(needle) ||
         row.occupation.toLowerCase().includes(needle) ||
-        row.tshirtSize.toLowerCase().includes(needle) ||
-        row.culturalInterest.toLowerCase().includes(needle) ||
         row.memoryNote.toLowerCase().includes(needle)
       );
     });
   }, [registrations, searchTerm, selectedBatch]);
-
-  const tshirtTallies = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const size of TSHIRT_SIZES) {
-      counts.set(size, 0);
-    }
-    let unspecified = 0;
-    for (const row of registrations) {
-      const size = row.tshirtSize.trim();
-      if (size.length === 0) {
-        unspecified += 1;
-      } else {
-        counts.set(size, (counts.get(size) ?? 0) + 1);
-      }
-    }
-    const items: Array<{ label: string; count: number }> = TSHIRT_SIZES.map((label) => ({
-      label,
-      count: counts.get(label) ?? 0,
-    }));
-    counts.forEach((count, label) => {
-      if (!(TSHIRT_SIZES as readonly string[]).includes(label)) {
-        items.push({ label, count });
-      }
-    });
-    items.push({ label: 'অনির্ধারিত', count: unspecified });
-    const max = items.reduce((acc, item) => (item.count > acc ? item.count : acc), 0);
-    return { items, max };
-  }, [registrations]);
-
-  const culturalTallies = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const interest of CULTURAL_INTERESTS) {
-      counts.set(interest, 0);
-    }
-    let unspecified = 0;
-    for (const row of registrations) {
-      const interest = row.culturalInterest.trim();
-      if (interest.length === 0) {
-        unspecified += 1;
-      } else {
-        counts.set(interest, (counts.get(interest) ?? 0) + 1);
-      }
-    }
-    const items: Array<{ label: string; count: number }> = CULTURAL_INTERESTS.map((label) => ({
-      label,
-      count: counts.get(label) ?? 0,
-    }));
-    counts.forEach((count, label) => {
-      if (!(CULTURAL_INTERESTS as readonly string[]).includes(label)) {
-        items.push({ label, count });
-      }
-    });
-    items.push({ label: 'অনির্ধারিত', count: unspecified });
-    return items;
-  }, [registrations]);
 
   const groupedOptions = useMemo(() => {
     const groups: Record<PollCategory, PollOption[]> = {
@@ -722,89 +663,6 @@ export function AdminDashboard({
               </div>
             ) : null}
 
-            {/* Souvenir Size & Cultural Interest Tallies */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <div className="rounded-2xl border border-line bg-paper p-4 sm:p-5 shadow-paper space-y-3.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div>
-                    <h2 className="font-bn-display text-lg font-bold text-emerald-deep">
-                      সৌজন্যমূলক উপহার (টি-শার্ট সাইজ) হিসাব
-                    </h2>
-                    <p className="text-xs text-muted">
-                      ভেন্ডর অর্ডারের জন্য নিবন্ধন থেকে স্বয়ংক্রিয় মোট হিসাব
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-brass-ink tabular-nums">
-                    মোট {toBengaliDigits(registrations.length)} জন
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {tshirtTallies.items.map((item) => {
-                    const pct =
-                      tshirtTallies.max > 0 && item.count > 0
-                        ? Math.max(6, Math.round((item.count / tshirtTallies.max) * 100))
-                        : 0;
-                    return (
-                      <div key={item.label} className="flex items-center gap-3 text-xs">
-                        <span className="w-24 shrink-0 font-semibold text-ink truncate">
-                          {item.label}
-                        </span>
-                        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-linen">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              item.label === 'অনির্ধারিত' || item.label === 'প্রয়োজন নেই'
-                                ? 'bg-brass/70'
-                                : 'bg-emerald'
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span className="w-10 shrink-0 text-right font-semibold text-emerald-deep tabular-nums">
-                          {toBengaliDigits(item.count)} জন
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-line bg-paper p-4 sm:p-5 shadow-paper space-y-3.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div>
-                    <h2 className="font-bn-display text-lg font-bold text-emerald-deep">
-                      সাংস্কৃতিক পর্বে আগ্রহী তালিকা
-                    </h2>
-                    <p className="text-xs text-muted">
-                      অনুষ্ঠান সূচি সাজানোর জন্য বিভাগভিত্তিক অংশগ্রহণের আগ্রহ
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {culturalTallies.map((item) => (
-                    <div
-                      key={item.label}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
-                        item.count > 0 && item.label !== 'অনির্ধারিত'
-                          ? 'border-[#C6DDD4] bg-emerald-soft/70 text-emerald-deep'
-                          : 'border-line bg-ivory text-muted'
-                      }`}
-                    >
-                      <span className="font-medium">{item.label}</span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                          item.count > 0 && item.label !== 'অনির্ধারিত'
-                            ? 'bg-emerald text-paper'
-                            : 'bg-linen text-muted'
-                        }`}
-                      >
-                        {toBengaliDigits(item.count)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
             {/* Toolbar */}
             <div className="rounded-2xl border border-line bg-paper p-4 sm:p-5 shadow-paper space-y-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -822,7 +680,7 @@ export function AdminDashboard({
                       type="search"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder="নাম, ডাকনাম, ব্যাচ, মোবাইল, ইমেইল, সাইজ, আগ্রহ, ঠিকানা বা কোড খুঁজুন..."
+                      placeholder="নাম, ডাকনাম, ব্যাচ, মোবাইল, ইমেইল, ঠিকানা বা কোড খুঁজুন..."
                       className="w-full rounded-xl border border-line bg-ivory py-2.5 pl-9 pr-9 text-sm text-ink placeholder:text-muted/75 focus:border-brass focus:bg-paper focus:outline-none"
                     />
                     {searchTerm.length > 0 ? (
@@ -927,7 +785,7 @@ export function AdminDashboard({
                 </div>
               ) : (
                 <div className="overflow-x-auto scroll-rail rounded-xl border border-line">
-                  <table className="w-full min-w-[1340px] border-collapse text-left text-sm">
+                  <table className="w-full min-w-[1160px] border-collapse text-left text-sm">
                     <thead className="bg-linen/80 border-b border-line text-xs font-semibold text-muted">
                       <tr>
                         <th scope="col" className="px-3.5 py-3">রেজিস্ট্রেশন কোড</th>
@@ -938,8 +796,6 @@ export function AdminDashboard({
                         <th scope="col" className="px-3.5 py-3">ইমেইল</th>
                         <th scope="col" className="px-3.5 py-3">বর্তমান ঠিকানা</th>
                         <th scope="col" className="px-3.5 py-3">পেশা / পড়াশোনা</th>
-                        <th scope="col" className="px-3.5 py-3">সাইজ</th>
-                        <th scope="col" className="px-3.5 py-3">সাংস্কৃতিক আগ্রহ</th>
                         <th scope="col" className="px-3.5 py-3">স্মৃতিকথা</th>
                         <th scope="col" className="px-3.5 py-3">তারিখ</th>
                       </tr>
@@ -1009,24 +865,6 @@ export function AdminDashboard({
                             </td>
                             <td className="px-3.5 py-3 text-xs text-ink/90 max-w-[160px] break-words">
                               {row.occupation || <span className="text-muted">—</span>}
-                            </td>
-                            <td className="px-3.5 py-3 whitespace-nowrap text-xs">
-                              {row.tshirtSize ? (
-                                <span className="inline-block rounded-md border border-line bg-linen px-2 py-0.5 font-semibold text-emerald-deep">
-                                  {row.tshirtSize}
-                                </span>
-                              ) : (
-                                <span className="text-muted">—</span>
-                              )}
-                            </td>
-                            <td className="px-3.5 py-3 text-xs text-ink/90 max-w-[160px] break-words">
-                              {row.culturalInterest ? (
-                                <span className="inline-block rounded-full bg-brass-soft px-2 py-0.5 font-medium text-brass-ink">
-                                  {row.culturalInterest}
-                                </span>
-                              ) : (
-                                <span className="text-muted">—</span>
-                              )}
                             </td>
                             <td className="px-3.5 py-3 text-xs text-muted max-w-[240px] whitespace-pre-wrap break-words">
                               {row.memoryNote || '—'}
@@ -1807,7 +1645,6 @@ export function AdminConsole() {
     ready: false,
     checking: true,
   });
-  const [redirectError, setRedirectError] = useState<string | null>(null);
 
   const [registrations, setRegistrations] = useState<StudentRegistration[]>([]);
   const [pollOptions, setPollOptions] = useState<PollOption[]>([]);
@@ -1819,7 +1656,7 @@ export function AdminConsole() {
   const [pollLoadedUid, setPollLoadedUid] = useState<string | null>(null);
   const [cfgLoadedUid, setCfgLoadedUid] = useState<string | null>(null);
 
-  function clearPrivateData() {
+  const clearPrivateData = useCallback(() => {
     setRegistrations([]);
     setPollOptions([]);
     setSettings(DEFAULT_REUNION_SETTINGS);
@@ -1829,17 +1666,10 @@ export function AdminConsole() {
     setRegLoadedUid(null);
     setPollLoadedUid(null);
     setCfgLoadedUid(null);
-  }
+  }, []);
 
-  useEffect(() => {
-    let active = true;
-    void completeRedirectSignIn().then((res) => {
-      if (active && res.errorMessage) {
-        setRedirectError(res.errorMessage);
-      }
-    });
-
-    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+  const verifyAndSetAuthUser = useCallback(
+    (nextUser: User | null) => {
       authSeqRef.current += 1;
       const seq = authSeqRef.current;
 
@@ -1855,7 +1685,6 @@ export function AdminConsole() {
         return;
       }
 
-      setRedirectError(null);
       // Reset authorized state immediately while verifying SHA-256 hash asynchronously.
       clearPrivateData();
       setAuthState({
@@ -1896,14 +1725,20 @@ export function AdminConsole() {
             checking: false,
           });
         });
+    },
+    [clearPrivateData],
+  );
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      verifyAndSetAuthUser(nextUser);
     });
 
     return () => {
-      active = false;
       authSeqRef.current += 1;
       unsubscribe();
     };
-  }, []);
+  }, [verifyAndSetAuthUser]);
 
   const authorizedUser =
     !authState.checking &&
@@ -1966,7 +1801,6 @@ export function AdminConsole() {
 
   async function handleSignOut() {
     authSeqRef.current += 1;
-    setRedirectError(null);
     clearPrivateData();
     await signOutCurrentUser();
   }
@@ -2032,8 +1866,8 @@ export function AdminConsole() {
       <AdminAuthGate
         currentUser={authState.user}
         isMatchedAdminEmail={authState.isMatchedEmail}
-        initialError={redirectError}
         onSignOut={handleSignOut}
+        onAuthSuccess={verifyAndSetAuthUser}
         onReloadUser={handleReloadUser}
       />
     );

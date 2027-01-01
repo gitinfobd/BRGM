@@ -154,7 +154,7 @@ export default function HeroSection({
   ];
 
   const primaryLabel = hasRegistration
-    ? 'আমার QR পাস দেখুন'
+    ? 'আমার ডিজিটাল পাস দেখুন'
     : isSignedIn
       ? 'রেজিস্ট্রেশন সম্পন্ন করুন'
       : authLoading
@@ -205,7 +205,7 @@ export default function HeroSection({
 
           <p className="mt-4 max-w-xl font-bn text-[16px] sm:text-[17px] leading-[1.75] text-ink/90">
             দাখিল ২০০৭ থেকে ২০২৭ — দুই দশকের সকল প্রাক্তন ও বর্তমান ছাত্রীদের একই মঞ্চে
-            একত্রিত হওয়ার আন্তরিক আহ্বান। নিজের ডিজিটাল QR পাস সংগ্রহ করুন এবং স্বচ্ছ ভোটিংয়ে
+            একত্রিত হওয়ার আন্তরিক আহ্বান। নিজের ডিজিটাল পাস সংগ্রহ করুন এবং স্বচ্ছ ভোটিংয়ে
             তারিখ, ফি ও স্থান নির্ধারণ করুন।
           </p>
 

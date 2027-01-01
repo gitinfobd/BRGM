@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import BatchRollCall from '@/components/BatchRollCall';
 import CountdownBanner from '@/components/CountdownBanner';
-import EventSchedule from '@/components/EventSchedule';
 import Footer from '@/components/Footer';
 import Header, { type PortalAuthUser } from '@/components/Header';
 import HeroSection from '@/components/HeroSection';
@@ -14,7 +13,6 @@ import ReunionPassCard from '@/components/ReunionPassCard';
 import VotingStudio from '@/components/VotingStudio';
 import {
   auth,
-  completeRedirectSignIn,
   initAnalyticsClient,
   signInWithGoogle,
   signOutCurrentUser,
@@ -96,7 +94,27 @@ export default function HomePage() {
     setAuthLoading(true);
     try {
       const result = await signInWithGoogle();
-      if (result.redirected) {
+      if (result.user) {
+        const signedIn = result.user;
+        adminCheckSeqRef.current += 1;
+        const currentSeq = adminCheckSeqRef.current;
+
+        setAuthUser({
+          uid: signedIn.uid,
+          displayName: signedIn.displayName,
+          email: signedIn.email,
+          photoURL: signedIn.photoURL,
+        });
+
+        if (signedIn.emailVerified === true && signedIn.email) {
+          void isAuthorizedAdminEmail(signedIn.email).then((matched) => {
+            if (adminCheckSeqRef.current === currentSeq) {
+              setIsAdmin(matched);
+            }
+          });
+        } else {
+          setIsAdmin(false);
+        }
         return;
       }
       if (result.errorMessage) {
@@ -117,20 +135,11 @@ export default function HomePage() {
     }
   }, []);
 
-  // Initialize Analytics, complete any redirect sign-in, and listen to Google Auth state
+  // Initialize Analytics and listen to Google Auth state
   useEffect(() => {
     void initAnalyticsClient();
 
     let active = true;
-    void completeRedirectSignIn().then((result) => {
-      if (!active) {
-        return;
-      }
-      if (result.errorMessage) {
-        setAuthError(result.errorMessage);
-      }
-    });
-
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (!active) {
         return;
@@ -317,7 +326,7 @@ export default function HomePage() {
         setToastMessage(
           wasUpdate
             ? 'আপনার নিবন্ধন তথ্য সফলভাবে হালনাগাদ করা হয়েছে।'
-            : `স্বাগতম, ${saved.fullName}! আপনার ডিজিটাল QR পাস (${saved.registrationCode}) তৈরি হয়েছে — নিচে থেকে ভোট দিন।`,
+            : `স্বাগতম, ${saved.fullName}! আপনার ডিজিটাল পাস (${saved.registrationCode}) তৈরি হয়েছে — নিচে থেকে ভোট দিন।`,
         );
         window.setTimeout(() => scrollToRegister(), 80);
       } catch (err: unknown) {
@@ -409,10 +418,10 @@ export default function HomePage() {
           onScrollToVote={scrollToVote}
         />
 
-        {/* 3. Google Gate / Registration Form / QR Keepsake Pass */}
+        {/* 3. Google Gate / Registration Form / Digital Pass */}
         <section
           id="register"
-          aria-label="ছাত্রী রেজিস্ট্রেশন ও ডিজিটাল QR পাস"
+          aria-label="ছাত্রী রেজিস্ট্রেশন ও ডিজিটাল পাস"
           className="scroll-mt-24 py-14 sm:py-20"
         >
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
@@ -468,9 +477,6 @@ export default function HomePage() {
           loading={loadingDirectory}
           onScrollToRegister={scrollToRegister}
         />
-
-        {/* 6. Editorial Reunion Day Roadmap */}
-        <EventSchedule />
       </main>
 
       <Footer />

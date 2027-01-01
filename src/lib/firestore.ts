@@ -184,7 +184,6 @@ function toDirectoryEntry(id: string, data: DocumentData): PublicDirectoryEntry 
     batch: asBatch(data.batch),
     presentArea: asString(data.presentArea),
     photoURL: sanitizeHttpsUrl(asString(data.photoURL)),
-    culturalInterest: asString(data.culturalInterest),
     occupation: asString(data.occupation),
     memoryNote: asString(data.memoryNote),
     registrationCode: asString(data.registrationCode),
@@ -204,8 +203,6 @@ function toRegistration(id: string, data: DocumentData): StudentRegistration {
     occupation: asString(data.occupation),
     memoryNote: asString(data.memoryNote),
     photoURL: sanitizeHttpsUrl(asString(data.photoURL)),
-    tshirtSize: asString(data.tshirtSize),
-    culturalInterest: asString(data.culturalInterest),
     showNamePublicly: Boolean(data.showNamePublicly),
     registrationCode: asString(data.registrationCode),
     createdAt: data.createdAt ?? null,
@@ -408,8 +405,6 @@ export async function registerStudent(
   const occupation = payload.occupation.trim().slice(0, 120);
   const memoryNote = payload.memoryNote.trim().slice(0, 500);
   const photoURL = sanitizeHttpsUrl(payload.photoURL);
-  const tshirtSize = (payload.tshirtSize ?? '').trim().slice(0, 30);
-  const culturalInterest = (payload.culturalInterest ?? '').trim().slice(0, 80);
   const showNamePublicly = Boolean(payload.showNamePublicly);
 
   if (fullName.length < 2) {
@@ -456,19 +451,16 @@ export async function registerStudent(
       occupation,
       memoryNote,
       photoURL,
-      tshirtSize,
-      culturalInterest,
       showNamePublicly,
       updatedAt: nowServer,
     });
-    // STRICTLY non-PII: never store email, phone, or tshirtSize in public directory.
+    // STRICTLY non-PII: never store email or phone in public directory.
     batch.update(dirRef, {
       displayName,
       nickName: publicNickName,
       batch: payload.batch,
       presentArea: presentAddress,
       photoURL: publicPhotoURL,
-      culturalInterest,
       occupation,
       memoryNote,
     });
@@ -484,14 +476,12 @@ export async function registerStudent(
       occupation,
       memoryNote,
       photoURL,
-      tshirtSize,
-      culturalInterest,
       showNamePublicly,
       registrationCode,
       createdAt: nowServer,
       updatedAt: nowServer,
     });
-    // STRICTLY non-PII: never store email, phone, or tshirtSize in public directory.
+    // STRICTLY non-PII: never store email or phone in public directory.
     batch.set(dirRef, {
       uid,
       displayName,
@@ -499,7 +489,6 @@ export async function registerStudent(
       batch: payload.batch,
       presentArea: presentAddress,
       photoURL: publicPhotoURL,
-      culturalInterest,
       occupation,
       memoryNote,
       registrationCode,
@@ -520,8 +509,6 @@ export async function registerStudent(
     occupation,
     memoryNote,
     photoURL,
-    tshirtSize,
-    culturalInterest,
     showNamePublicly,
     registrationCode,
     createdAt: isUpdate && existing ? existing.createdAt : new Date(),
@@ -947,8 +934,6 @@ export function exportRegistrationsCsv(rows: StudentRegistration[]): void {
     'মোবাইল / Phone',
     'বর্তমান ঠিকানা / Present Address',
     'পেশা / Occupation',
-    'উপহার সাইজ / Size',
-    'সাংস্কৃতিক আগ্রহ / Cultural',
     'স্মৃতি বা সালাম / Memory Note',
     'পাবলিক প্রদর্শন / Visibility',
     'নিবন্ধনের তারিখ / Registered At',
@@ -969,8 +954,6 @@ export function exportRegistrationsCsv(rows: StudentRegistration[]): void {
         row.phone,
         row.presentAddress,
         row.occupation,
-        row.tshirtSize,
-        row.culturalInterest,
         row.memoryNote,
         row.showNamePublicly ? 'নাম প্রকাশিত' : 'গোপন (প্রাক্তন ছাত্রী)',
         formattedDate,

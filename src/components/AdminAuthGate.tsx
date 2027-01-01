@@ -24,8 +24,8 @@ import {
 export interface AdminAuthGateProps {
   currentUser: User | null;
   isMatchedAdminEmail: boolean;
-  initialError?: string | null;
   onSignOut: () => Promise<void>;
+  onAuthSuccess?: (user: User) => void;
   onReloadUser?: () => Promise<void>;
 }
 
@@ -140,8 +140,8 @@ function GoogleMark() {
 export function AdminAuthGate({
   currentUser,
   isMatchedAdminEmail,
-  initialError = null,
   onSignOut,
+  onAuthSuccess,
   onReloadUser,
 }: AdminAuthGateProps) {
   const [email, setEmail] = useState('');
@@ -167,7 +167,8 @@ export function AdminAuthGate({
     setGoogleLoading(true);
     try {
       const result = await signInWithGoogle();
-      if (result.redirected) {
+      if (result.user) {
+        onAuthSuccess?.(result.user);
         return;
       }
       if (result.errorMessage && result.errorCode) {
@@ -180,9 +181,9 @@ export function AdminAuthGate({
             result.errorCode === 'auth/admin-restricted-operation',
         });
       }
-      setGoogleLoading(false);
     } catch (err: unknown) {
       setFeedback(mapAdminAuthError(err));
+    } finally {
       setGoogleLoading(false);
     }
   }
@@ -212,7 +213,10 @@ export function AdminAuthGate({
     setFeedback(null);
     setEmailLoading(true);
     try {
-      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      const credential = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      if (credential.user) {
+        onAuthSuccess?.(credential.user);
+      }
     } catch (err: unknown) {
       setFeedback(mapAdminAuthError(err));
     } finally {
@@ -348,8 +352,8 @@ export function AdminAuthGate({
                       </p>
                     ) : null}
                     <p className="text-xs leading-relaxed text-muted">
-                      এই অ্যাডমিন ডেস্কটি শুধুমাত্র পুনর্মিলনী কমিটির জন্য সংরক্ষিত। আপনার QR পাস
-                      দেখতে, তথ্য আপডেট করতে এবং ভোট দিতে মূল পুনর্মিলনী পোর্টালে ফিরে যান।
+                      এই অ্যাডমিন ডেস্কটি শুধুমাত্র পুনর্মিলনী কমিটির জন্য সংরক্ষিত। আপনার ডিজিটাল
+                      পাস দেখতে, তথ্য আপডেট করতে এবং ভোট দিতে মূল পুনর্মিলনী পোর্টালে ফিরে যান।
                     </p>
                   </div>
                 </div>
@@ -489,16 +493,6 @@ export function AdminAuthGate({
             </div>
           ) : (
             <div className="space-y-5">
-              {initialError && !feedback ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-xl border border-[#E5C9C5] bg-[#FDF4F3] p-3 text-xs text-danger"
-                >
-                  <AlertIcon size={16} className="mt-0.5 shrink-0" />
-                  <p className="font-semibold">{initialError}</p>
-                </div>
-              ) : null}
-
               <button
                 type="button"
                 onClick={() => void handleGoogleSignIn()}

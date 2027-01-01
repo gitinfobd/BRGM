@@ -13,13 +13,11 @@ import type { PortalAuthUser } from '@/components/Header';
 import { formatFirebaseError } from '@/lib/firestore';
 import {
   BATCH_YEARS,
-  CULTURAL_INTERESTS,
   isValidEmail,
   isValidPhone,
   normalizeBdPhone,
   sanitizeHttpsUrl,
   toBengaliDigits,
-  TSHIRT_SIZES,
   type RegistrationPayload,
   type StudentRegistration,
 } from '@/types/reunion';
@@ -96,8 +94,6 @@ export default function RegistrationForm({
   const [phone, setPhone] = useState(existing?.phone ? normalizeBdPhone(existing.phone) : '');
   const [presentAddress, setPresentAddress] = useState(existing?.presentAddress ?? '');
   const [occupation, setOccupation] = useState(existing?.occupation ?? '');
-  const [tshirtSize, setTshirtSize] = useState(existing?.tshirtSize ?? '');
-  const [culturalInterest, setCulturalInterest] = useState(existing?.culturalInterest ?? '');
   const [memoryNote, setMemoryNote] = useState(existing?.memoryNote ?? '');
   const [showNamePublicly, setShowNamePublicly] = useState(existing?.showNamePublicly ?? true);
 
@@ -118,7 +114,7 @@ export default function RegistrationForm({
           </h2>
           <p className="mt-2 max-w-2xl font-bn text-[15px] leading-[1.7] text-muted">
             নিবন্ধন ও ভোটিং সম্পূর্ণ স্বচ্ছ ও ভুয়া-ভোটমুক্ত রাখতে Google অ্যাকাউন্ট দিয়ে লগইন
-            করুন। লগইন করার পর মাত্র ১ মিনিটে ফর্ম পূরণ করে আপনার QR স্মারক পাস সংগ্রহ করতে
+            করুন। লগইন করার পর মাত্র ১ মিনিটে ফর্ম পূরণ করে আপনার ডিজিটাল পাস সংগ্রহ করতে
             পারবেন।
           </p>
         </div>
@@ -131,8 +127,8 @@ export default function RegistrationForm({
                 desc: 'ইমেইল টাইপ করার ঝামেলা নেই, আপনার Google ইমেইল স্বয়ংক্রিয়ভাবে যুক্ত হবে।',
               },
               {
-                title: 'যেকোনো ডিভাইসে আপনার QR পাস',
-                desc: 'ফোন বদলালেও লগইন করলেই আপনার নিবন্ধন ও ডাউনলোডযোগ্য QR পাস ফিরে পাবেন।',
+                title: 'যেকোনো ডিভাইসে আপনার ডিজিটাল পাস',
+                desc: 'ফোন বদলালেও লগইন করলেই আপনার নিবন্ধন ও ডাউনলোডযোগ্য ডিজিটাল পাস ফিরে পাবেন।',
               },
               {
                 title: 'ভুয়া ভোট ও ডুপ্লিকেট প্রতিরোধ',
@@ -307,8 +303,6 @@ export default function RegistrationForm({
         occupation: occupation.trim().slice(0, 100),
         memoryNote: memoryNote.trim().slice(0, 280),
         photoURL: sanitizeHttpsUrl(authUser.photoURL ?? existing?.photoURL),
-        tshirtSize,
-        culturalInterest,
         showNamePublicly,
       });
     } catch (err: unknown) {
@@ -338,7 +332,7 @@ export default function RegistrationForm({
               {isEditing ? 'আপনার নিবন্ধন তথ্য পরিবর্তন করুন' : 'ছাত্রী রেজিস্ট্রেশন ফর্ম'}
             </h2>
             <p className="mt-1.5 font-bn text-[15px] leading-[1.6] text-muted">
-              ফর্মটি পূরণ করে সাথে সাথে সংগ্রহ করুন আপনার স্ক্যানযোগ্য QR পাস।
+              ফর্মটি পূরণ করে সাথে সাথে সংগ্রহ করুন আপনার ডিজিটাল পাস।
             </p>
           </div>
           {isEditing && onCancelEdit ? (
@@ -356,7 +350,7 @@ export default function RegistrationForm({
           <LockIcon size={15} className="mt-0.5 shrink-0 text-emerald" />
           <p>
             <strong>স্বচ্ছতা ও গোপনীয়তা:</strong> আপনার ব্যাচ, নাম, এলাকা ও ভোট সবার জন্য
-            দৃশ্যমান — তবে মোবাইল নম্বর, ইমেইল ও উপহারের সাইজ কখনোই পাবলিকলি দেখানো হয় না।
+            দৃশ্যমান — তবে মোবাইল নম্বর ও ইমেইল কখনোই পাবলিকলি দেখানো হয় না।
           </p>
         </div>
       </div>
@@ -439,7 +433,7 @@ export default function RegistrationForm({
               }`}
             />
             <p id="reg-nick-name-hint" className="mt-1.5 font-bn text-[12px] text-muted">
-              ব্যাচ ওয়াল ও QR পাস কার্ডে দেখানো হবে
+              ব্যাচ ওয়াল ও ডিজিটাল পাস কার্ডে দেখানো হবে
             </p>
             {errors.nickName ? (
               <p
@@ -736,80 +730,7 @@ export default function RegistrationForm({
           ) : null}
         </div>
 
-        {/* Row 6: Optional Souvenir / T-Shirt Size + Cultural Interest pills */}
-        <div className="grid grid-cols-1 gap-5 rounded-lg border border-line bg-ivory/55 p-4 sm:grid-cols-2 sm:p-5">
-          <div>
-            <p className="font-bn text-[14px] font-semibold text-ink">
-              উপহার / টি-শার্ট সাইজ{' '}
-              <span className="text-[12px] font-normal text-muted">(ঐচ্ছিক)</span>
-            </p>
-            <p className="mt-0.5 font-bn text-[11px] text-muted">
-              সম্পূর্ণ গোপন — শুধুমাত্র কমিটি উপহারের হিসাবের জন্য দেখতে পাবে।
-            </p>
-            <div
-              role="group"
-              aria-label="উপহার বা টি-শার্ট সাইজ নির্বাচন করুন"
-              className="mt-2.5 flex flex-wrap gap-2"
-            >
-              {TSHIRT_SIZES.map((size) => {
-                const selected = tshirtSize === size;
-                return (
-                  <button
-                    key={size}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setTshirtSize((prev) => (prev === size ? '' : size))}
-                    className={`min-h-[38px] rounded-md border px-3 py-1.5 font-bn text-[13px] font-semibold transition-all active:scale-[0.96] ${
-                      selected
-                        ? 'border-emerald bg-emerald text-paper shadow-paper'
-                        : 'border-line bg-paper text-ink hover:border-brass/70 hover:bg-brass-soft/60'
-                    }`}
-                  >
-                    {size}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <p className="font-bn text-[14px] font-semibold text-ink">
-              সাংস্কৃতিক পর্বে আগ্রহ{' '}
-              <span className="text-[12px] font-normal text-muted">(ঐচ্ছিক)</span>
-            </p>
-            <p className="mt-0.5 font-bn text-[11px] text-muted">
-              কোন পর্বে অংশ নিতে চান নির্বাচন করতে পারেন।
-            </p>
-            <div
-              role="group"
-              aria-label="সাংস্কৃতিক পর্বে আগ্রহ নির্বাচন করুন"
-              className="mt-2.5 flex flex-wrap gap-2"
-            >
-              {CULTURAL_INTERESTS.map((interest) => {
-                const selected = culturalInterest === interest;
-                return (
-                  <button
-                    key={interest}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() =>
-                      setCulturalInterest((prev) => (prev === interest ? '' : interest))
-                    }
-                    className={`min-h-[38px] rounded-md border px-3 py-1.5 font-bn text-[13px] font-medium transition-all active:scale-[0.96] ${
-                      selected
-                        ? 'border-emerald bg-emerald text-paper shadow-paper'
-                        : 'border-line bg-paper text-ink hover:border-brass/70 hover:bg-brass-soft/60'
-                    }`}
-                  >
-                    {interest}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Row 7: Short Memory / Salam */}
+        {/* Row 6: Short Memory / Salam */}
         <div>
           <div className="flex items-baseline justify-between gap-2">
             <label
@@ -909,10 +830,10 @@ export default function RegistrationForm({
               {submitting
                 ? isEditing
                   ? 'তথ্য সংরক্ষণ হচ্ছে...'
-                  : 'আপনার QR পাস তৈরি হচ্ছে...'
+                  : 'আপনার ডিজিটাল পাস তৈরি হচ্ছে...'
                 : isEditing
                   ? 'তথ্য আপডেট করুন'
-                  : 'নিবন্ধন সম্পন্ন করুন ও QR পাস নিন'}
+                  : 'নিবন্ধন সম্পন্ন করুন ও পাস নিন'}
             </span>
           </button>
         </div>

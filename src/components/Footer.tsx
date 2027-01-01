@@ -46,9 +46,6 @@ export default function Footer() {
             <a href="#batches" className="text-paper/90 transition-colors hover:text-[#F0D6A0]">
               ব্যাচ ওয়াল
             </a>
-            <a href="#schedule" className="text-paper/90 transition-colors hover:text-[#F0D6A0]">
-              অনুষ্ঠানসূচি
-            </a>
             <Link href="/admin" className="text-paper/65 transition-colors hover:text-[#F0D6A0]">
               অ্যাডমিন প্যানেল
             </Link>
