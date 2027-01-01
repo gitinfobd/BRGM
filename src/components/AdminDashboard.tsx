@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Image from 'next/image';
 import Link from 'next/link';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, signOutCurrentUser } from '@/lib/firebase';
+import { auth, completeRedirectSignIn, signOutCurrentUser } from '@/lib/firebase';
 import {
   exportRegistrationsCsv,
   formatFirebaseError,
@@ -1645,6 +1645,7 @@ export function AdminConsole() {
     ready: false,
     checking: true,
   });
+  const [redirectError, setRedirectError] = useState<string | null>(null);
 
   const [registrations, setRegistrations] = useState<StudentRegistration[]>([]);
   const [pollOptions, setPollOptions] = useState<PollOption[]>([]);
@@ -1730,11 +1731,28 @@ export function AdminConsole() {
   );
 
   useEffect(() => {
+    let active = true;
+    void completeRedirectSignIn().then((res) => {
+      if (!active) {
+        return;
+      }
+      if (res.user) {
+        setRedirectError(null);
+        verifyAndSetAuthUser(res.user);
+      } else if (res.errorMessage) {
+        setRedirectError(res.errorMessage);
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      if (nextUser && !nextUser.isAnonymous) {
+        setRedirectError(null);
+      }
       verifyAndSetAuthUser(nextUser);
     });
 
     return () => {
+      active = false;
       authSeqRef.current += 1;
       unsubscribe();
     };
@@ -1801,6 +1819,7 @@ export function AdminConsole() {
 
   async function handleSignOut() {
     authSeqRef.current += 1;
+    setRedirectError(null);
     clearPrivateData();
     await signOutCurrentUser();
   }
@@ -1866,6 +1885,7 @@ export function AdminConsole() {
       <AdminAuthGate
         currentUser={authState.user}
         isMatchedAdminEmail={authState.isMatchedEmail}
+        initialError={redirectError}
         onSignOut={handleSignOut}
         onAuthSuccess={verifyAndSetAuthUser}
         onReloadUser={handleReloadUser}

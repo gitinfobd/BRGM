@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import BatchRollCall from '@/components/BatchRollCall';
 import CountdownBanner from '@/components/CountdownBanner';
 import Footer from '@/components/Footer';
@@ -13,9 +13,12 @@ import ReunionPassCard from '@/components/ReunionPassCard';
 import VotingStudio from '@/components/VotingStudio';
 import {
   auth,
+  completeRedirectSignIn,
   initAnalyticsClient,
+  signInWithEmail,
   signInWithGoogle,
   signOutCurrentUser,
+  signUpWithEmail,
 } from '@/lib/firebase';
 import {
   formatFirebaseError,
@@ -89,32 +92,39 @@ export default function HomePage() {
     });
   }, []);
 
+  const applySignedInUser = useCallback((signedIn: User) => {
+    adminCheckSeqRef.current += 1;
+    const currentSeq = adminCheckSeqRef.current;
+
+    setAuthError(null);
+    setAuthUser({
+      uid: signedIn.uid,
+      displayName: signedIn.displayName,
+      email: signedIn.email,
+      photoURL: signedIn.photoURL,
+    });
+
+    if (signedIn.emailVerified === true && signedIn.email) {
+      void isAuthorizedAdminEmail(signedIn.email).then((matched) => {
+        if (adminCheckSeqRef.current === currentSeq) {
+          setIsAdmin(matched);
+        }
+      });
+    } else {
+      setIsAdmin(false);
+    }
+  }, []);
+
   const handleSignInGoogle = useCallback(async () => {
     setAuthError(null);
     setAuthLoading(true);
     try {
       const result = await signInWithGoogle();
+      if (result.redirected) {
+        return;
+      }
       if (result.user) {
-        const signedIn = result.user;
-        adminCheckSeqRef.current += 1;
-        const currentSeq = adminCheckSeqRef.current;
-
-        setAuthUser({
-          uid: signedIn.uid,
-          displayName: signedIn.displayName,
-          email: signedIn.email,
-          photoURL: signedIn.photoURL,
-        });
-
-        if (signedIn.emailVerified === true && signedIn.email) {
-          void isAuthorizedAdminEmail(signedIn.email).then((matched) => {
-            if (adminCheckSeqRef.current === currentSeq) {
-              setIsAdmin(matched);
-            }
-          });
-        } else {
-          setIsAdmin(false);
-        }
+        applySignedInUser(result.user);
         return;
       }
       if (result.errorMessage) {
@@ -123,7 +133,51 @@ export default function HomePage() {
     } finally {
       setAuthLoading(false);
     }
-  }, []);
+  }, [applySignedInUser]);
+
+  const handleEmailSignIn = useCallback(
+    async (email: string, password: string): Promise<string | null> => {
+      setAuthError(null);
+      setAuthLoading(true);
+      try {
+        const result = await signInWithEmail(email, password);
+        if (result.user) {
+          applySignedInUser(result.user);
+          return null;
+        }
+        if (result.errorMessage) {
+          setAuthError(result.errorMessage);
+          return result.errorMessage;
+        }
+        return null;
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [applySignedInUser],
+  );
+
+  const handleEmailSignUp = useCallback(
+    async (email: string, password: string): Promise<string | null> => {
+      setAuthError(null);
+      setAuthLoading(true);
+      try {
+        const result = await signUpWithEmail(email, password);
+        if (result.user) {
+          applySignedInUser(result.user);
+          return null;
+        }
+        if (result.errorMessage) {
+          setAuthError(result.errorMessage);
+          return result.errorMessage;
+        }
+        return null;
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [applySignedInUser],
+  );
 
   const handleSignOut = useCallback(async () => {
     setAuthError(null);
@@ -135,49 +189,42 @@ export default function HomePage() {
     }
   }, []);
 
-  // Initialize Analytics and listen to Google Auth state
+  // Initialize Analytics, complete any same-origin redirect sign-in, and listen to Auth state
   useEffect(() => {
     void initAnalyticsClient();
 
     let active = true;
+    void completeRedirectSignIn().then((result) => {
+      if (!active) {
+        return;
+      }
+      if (result.user && !result.user.isAnonymous) {
+        applySignedInUser(result.user);
+      } else if (result.errorMessage) {
+        setAuthError(result.errorMessage);
+      }
+    });
+
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (!active) {
         return;
       }
-      adminCheckSeqRef.current += 1;
-      const currentSeq = adminCheckSeqRef.current;
-
       if (!user || user.isAnonymous) {
+        adminCheckSeqRef.current += 1;
         setAuthUser(null);
         setIsAdmin(false);
         setMyRegistration(null);
         return;
       }
 
-      setAuthError(null);
-      setAuthUser({
-        uid: user.uid,
-        displayName: user.displayName,
-        email: user.email,
-        photoURL: user.photoURL,
-      });
-
-      if (user.emailVerified === true && user.email) {
-        void isAuthorizedAdminEmail(user.email).then((matched) => {
-          if (active && adminCheckSeqRef.current === currentSeq) {
-            setIsAdmin(matched);
-          }
-        });
-      } else {
-        setIsAdmin(false);
-      }
+      applySignedInUser(user);
     });
 
     return () => {
       active = false;
       unsubscribeAuth();
     };
-  }, []);
+  }, [applySignedInUser]);
 
   // Public real-time Firestore subscriptions — NO login gate required on reads
   useEffect(() => {
@@ -353,6 +400,39 @@ export default function HomePage() {
       />
 
       <main id="main-content" className="flex-1">
+        {/* Prominent auth error alert right below header so every login click gives clear feedback */}
+        {authError ? (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="border-b border-danger/35 bg-[#FDF2F2] px-4 py-3 sm:px-6 lg:px-8"
+          >
+            <div className="mx-auto flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-start gap-2.5 font-bn text-[13px] leading-[1.6] text-danger">
+                <AlertIcon size={18} className="mt-0.5 shrink-0 text-danger" />
+                <p className="font-medium">{authError}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={scrollToRegister}
+                  className="inline-flex min-h-[36px] items-center rounded-md border border-danger/40 bg-paper px-3 py-1.5 font-bn text-[12px] font-semibold text-danger transition-colors hover:bg-danger hover:text-paper active:scale-[0.97]"
+                >
+                  ইমেইল দিয়ে লগইন করুন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthError(null)}
+                  aria-label="সতর্কবার্তা বন্ধ করুন"
+                  className="rounded-md p-1.5 text-danger/80 transition-colors hover:bg-danger/10 hover:text-danger"
+                >
+                  <CloseIcon size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {/* Calm inline backend error notice only if a public/private Firestore read fails */}
         {publicErrorNotice ? (
           <div className="border-b border-warning/30 bg-brass-soft/90 px-4 py-3 sm:px-6 lg:px-8">
@@ -447,6 +527,8 @@ export default function HomePage() {
                 existing={activeRegistration}
                 backendNotice={publicErrorNotice}
                 onSignInGoogle={handleSignInGoogle}
+                onSignInEmail={handleEmailSignIn}
+                onSignUpEmail={handleEmailSignUp}
                 onSubmit={handleRegistrationSubmit}
                 onCancelEdit={
                   activeRegistration ? () => setIsEditingRegistration(false) : undefined

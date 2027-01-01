@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import {
   CheckIcon,
+  EyeIcon,
+  EyeOffIcon,
   HomeIcon,
   LockIcon,
   MailIcon,
@@ -29,6 +31,8 @@ interface RegistrationFormProps {
   existing?: StudentRegistration | null;
   backendNotice?: string | null;
   onSignInGoogle: () => Promise<void>;
+  onSignInEmail?: (email: string, password: string) => Promise<string | null>;
+  onSignUpEmail?: (email: string, password: string) => Promise<string | null>;
   onSubmit: (payload: RegistrationPayload) => Promise<void>;
   onCancelEdit?: () => void;
 }
@@ -80,10 +84,19 @@ export default function RegistrationForm({
   existing = null,
   backendNotice = null,
   onSignInGoogle,
+  onSignInEmail,
+  onSignUpEmail,
   onSubmit,
   onCancelEdit,
 }: RegistrationFormProps) {
   const isEditing = Boolean(existing);
+
+  const [emailMode, setEmailMode] = useState<'signup' | 'signin'>('signup');
+  const [gateEmail, setGateEmail] = useState('');
+  const [gatePassword, setGatePassword] = useState('');
+  const [showGatePassword, setShowGatePassword] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [gateSubmitting, setGateSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState(
     existing?.fullName ?? authUser?.displayName ?? '',
@@ -101,8 +114,52 @@ export default function RegistrationForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Inviting 1-Click Google Sign-In Gate when not signed in
+  const handleEmailAuthKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
+    if (event.key !== 'Enter') {
+      return;
+    }
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      event.preventDefault();
+    }
+  };
+
+  const handleEmailAuthSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (gateSubmitting || authLoading) {
+      return;
+    }
+    setGateError(null);
+
+    const trimmedEmail = gateEmail.trim();
+    if (!isValidEmail(trimmedEmail)) {
+      setGateError('অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন (যেমন: name@example.com)।');
+      return;
+    }
+    if (gatePassword.length < 6) {
+      setGateError('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+      return;
+    }
+
+    const handler = emailMode === 'signup' ? onSignUpEmail : onSignInEmail;
+    if (!handler) {
+      setGateError('ইমেইল দিয়ে প্রবেশের সুবিধা এই মুহূর্তে প্রস্তুত নয়।');
+      return;
+    }
+
+    setGateSubmitting(true);
+    try {
+      const errMsg = await handler(trimmedEmail, gatePassword);
+      if (errMsg) {
+        setGateError(errMsg);
+      }
+    } finally {
+      setGateSubmitting(false);
+    }
+  };
+
+  // Inviting 1-Click Google Sign-In Gate + popup-free Email/Password fallback when not signed in
   if (!authUser) {
+    const displayedAuthError = gateError ?? authError;
     return (
       <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-card">
         <div className="border-b border-line bg-linen/55 px-5 py-6 sm:px-8 sm:py-7">
@@ -113,7 +170,7 @@ export default function RegistrationForm({
             Google দিয়ে এক ক্লিকে প্রবেশ করুন
           </h2>
           <p className="mt-2 max-w-2xl font-bn text-[15px] leading-[1.7] text-muted">
-            নিবন্ধন ও ভোটিং সম্পূর্ণ স্বচ্ছ ও ভুয়া-ভোটমুক্ত রাখতে Google অ্যাকাউন্ট দিয়ে লগইন
+            নিবন্ধন ও ভোটিং সম্পূর্ণ স্বচ্ছ ও ভুয়া-ভোটমুক্ত রাখতে Google অথবা ইমেইল দিয়ে লগইন
             করুন। লগইন করার পর মাত্র ১ মিনিটে ফর্ম পূরণ করে আপনার ডিজিটাল পাস সংগ্রহ করতে
             পারবেন।
           </p>
@@ -124,7 +181,7 @@ export default function RegistrationForm({
             {[
               {
                 title: 'ভেরিফায়েড ইমেইল অটো-ফিল',
-                desc: 'ইমেইল টাইপ করার ঝামেলা নেই, আপনার Google ইমেইল স্বয়ংক্রিয়ভাবে যুক্ত হবে।',
+                desc: 'ইমেইল টাইপ করার ঝামেলা নেই, আপনার অ্যাকাউন্টের ইমেইল স্বয়ংক্রিয়ভাবে যুক্ত হবে।',
               },
               {
                 title: 'যেকোনো ডিভাইসে আপনার ডিজিটাল পাস',
@@ -156,19 +213,19 @@ export default function RegistrationForm({
             ))}
           </div>
 
-          {authError ? (
+          {displayedAuthError ? (
             <div
               role="alert"
-              className="mt-5 rounded-lg border border-danger/35 bg-danger/5 px-4 py-3 font-bn text-[13px] font-medium text-danger"
+              className="mt-5 rounded-lg border border-danger/35 bg-[#FDF2F2] px-4 py-3 font-bn text-[13px] font-medium text-danger"
             >
-              {authError}
+              {displayedAuthError}
             </div>
           ) : null}
 
           <div className="mt-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
-              disabled={authLoading}
+              disabled={authLoading || gateSubmitting}
               onClick={() => void onSignInGoogle()}
               className="inline-flex min-h-[50px] w-full items-center justify-center gap-3 rounded-md border border-emerald bg-emerald px-6 py-3 font-bn text-[15px] font-semibold text-paper shadow-paper transition-all hover:bg-emerald-deep disabled:opacity-65 active:scale-[0.98] sm:w-auto"
             >
@@ -176,7 +233,9 @@ export default function RegistrationForm({
                 <GoogleGMark />
               </span>
               <span>
-                {authLoading ? 'Google সাইন-ইন খোলা হচ্ছে...' : 'Google দিয়ে লগইন ও নিবন্ধন করুন'}
+                {authLoading && !gateSubmitting
+                  ? 'Google সাইন-ইন খোলা হচ্ছে...'
+                  : 'Google দিয়ে লগইন ও নিবন্ধন করুন'}
               </span>
             </button>
             <p className="inline-flex items-center gap-1.5 font-bn text-[12px] text-muted">
@@ -184,6 +243,145 @@ export default function RegistrationForm({
               <span>আপনার মোবাইল নম্বর ও ইমেইল সম্পূর্ণ গোপন থাকবে।</span>
             </p>
           </div>
+
+          {/* Popup-free Email & Password fallback */}
+          {onSignInEmail || onSignUpEmail ? (
+            <div className="mt-7 rounded-xl border border-line bg-ivory/65 p-4 sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="font-bn text-[14px] font-semibold text-emerald">
+                  অথবা ইমেইল ও পাসওয়ার্ড দিয়ে প্রবেশ করুন (পপ-আপ ছাড়াই)
+                </p>
+                <div
+                  role="group"
+                  aria-label="ইমেইল লগইন ধরন নির্বাচন করুন"
+                  className="inline-flex rounded-full border border-line bg-paper p-0.5 self-start sm:self-auto"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={emailMode === 'signup'}
+                    onClick={() => {
+                      setEmailMode('signup');
+                      setGateError(null);
+                    }}
+                    className={`rounded-full px-3 py-1 font-bn text-[12px] font-semibold transition-colors ${
+                      emailMode === 'signup'
+                        ? 'bg-emerald text-paper'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    নতুন অ্যাকাউন্ট
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={emailMode === 'signin'}
+                    onClick={() => {
+                      setEmailMode('signin');
+                      setGateError(null);
+                    }}
+                    className={`rounded-full px-3 py-1 font-bn text-[12px] font-semibold transition-colors ${
+                      emailMode === 'signin'
+                        ? 'bg-emerald text-paper'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    আগের অ্যাকাউন্টে লগইন
+                  </button>
+                </div>
+              </div>
+
+              <form
+                noValidate
+                onSubmit={handleEmailAuthSubmit}
+                onKeyDown={handleEmailAuthKeyDown}
+                className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end"
+              >
+                <div className="sm:col-span-5">
+                  <label
+                    htmlFor="gate-email"
+                    className="block font-bn text-[12px] font-semibold text-ink"
+                  >
+                    ইমেইল ঠিকানা
+                  </label>
+                  <div className="relative mt-1">
+                    <MailIcon
+                      size={15}
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                    />
+                    <input
+                      id="gate-email"
+                      type="email"
+                      autoComplete="email"
+                      maxLength={254}
+                      value={gateEmail}
+                      onChange={(event) => {
+                        setGateEmail(event.target.value);
+                        if (gateError) {
+                          setGateError(null);
+                        }
+                      }}
+                      placeholder="name@example.com"
+                      className="block min-h-[44px] w-full rounded-md border border-line bg-paper py-2 pl-9 pr-3 font-sans text-[14px] text-ink placeholder:text-muted/65 focus:border-emerald"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="gate-password"
+                    className="block font-bn text-[12px] font-semibold text-ink"
+                  >
+                    পাসওয়ার্ড
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      id="gate-password"
+                      type={showGatePassword ? 'text' : 'password'}
+                      autoComplete={
+                        emailMode === 'signup' ? 'new-password' : 'current-password'
+                      }
+                      minLength={6}
+                      value={gatePassword}
+                      onChange={(event) => {
+                        setGatePassword(event.target.value);
+                        if (gateError) {
+                          setGateError(null);
+                        }
+                      }}
+                      placeholder="কমপক্ষে ৬ অক্ষর"
+                      className="block min-h-[44px] w-full rounded-md border border-line bg-paper py-2 pl-3 pr-10 font-sans text-[14px] text-ink placeholder:text-muted/65 focus:border-emerald"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGatePassword((prev) => !prev)}
+                      aria-label={showGatePassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted transition-colors hover:text-emerald"
+                    >
+                      {showGatePassword ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-3">
+                  <button
+                    type="submit"
+                    disabled={gateSubmitting || authLoading}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md border border-brass/80 bg-brass-soft px-4 py-2 font-bn text-[13px] font-semibold text-brass-ink transition-colors hover:border-emerald hover:bg-emerald hover:text-paper disabled:opacity-60 active:scale-[0.98]"
+                  >
+                    {gateSubmitting
+                      ? 'অপেক্ষা করুন...'
+                      : emailMode === 'signup'
+                        ? 'অ্যাকাউন্ট খুলুন'
+                        : 'লগইন করুন'}
+                  </button>
+                </div>
+              </form>
+
+              <p className="mt-3 font-bn text-[12px] text-muted">
+                পপ-আপ ব্লকার, uBlock, Messenger বা WhatsApp ব্রাউজারে এটি কোনো পপ-আপ ছাড়াই
+                সরাসরি কাজ করে।
+              </p>
+            </div>
+          ) : null}
         </div>
       </div>
     );

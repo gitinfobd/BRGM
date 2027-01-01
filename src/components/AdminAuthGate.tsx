@@ -24,6 +24,7 @@ import {
 export interface AdminAuthGateProps {
   currentUser: User | null;
   isMatchedAdminEmail: boolean;
+  initialError?: string | null;
   onSignOut: () => Promise<void>;
   onAuthSuccess?: (user: User) => void;
   onReloadUser?: () => Promise<void>;
@@ -140,6 +141,7 @@ function GoogleMark() {
 export function AdminAuthGate({
   currentUser,
   isMatchedAdminEmail,
+  initialError = null,
   onSignOut,
   onAuthSuccess,
   onReloadUser,
@@ -161,30 +163,50 @@ export function AdminAuthGate({
     isSignedInNonAnon && isMatchedAdminEmail && currentUser.emailVerified !== true;
   const isStudentAccount = isSignedInNonAnon && !isMatchedAdminEmail;
   const busy = googleLoading || emailLoading || signOutLoading || verifyLoading || reloadLoading;
+  const activeFeedback: AuthFeedback | null =
+    feedback ??
+    (initialError
+      ? {
+          code: '',
+          message: initialError,
+          showSetupTip:
+            initialError.includes('auth/unauthorized-domain') ||
+            initialError.includes('auth/operation-not-allowed') ||
+            initialError.includes('auth/admin-restricted-operation'),
+        }
+      : null);
 
   async function handleGoogleSignIn() {
     setFeedback(null);
     setGoogleLoading(true);
+    let redirecting = false;
     try {
       const result = await signInWithGoogle();
+      if (result.redirected) {
+        redirecting = true;
+        return;
+      }
       if (result.user) {
         onAuthSuccess?.(result.user);
         return;
       }
-      if (result.errorMessage && result.errorCode) {
+      if (result.errorMessage) {
+        const code = result.errorCode ?? 'auth/unknown';
         setFeedback({
-          code: result.errorCode,
+          code,
           message: result.errorMessage,
           showSetupTip:
-            result.errorCode === 'auth/unauthorized-domain' ||
-            result.errorCode === 'auth/operation-not-allowed' ||
-            result.errorCode === 'auth/admin-restricted-operation',
+            code === 'auth/unauthorized-domain' ||
+            code === 'auth/operation-not-allowed' ||
+            code === 'auth/admin-restricted-operation',
         });
       }
     } catch (err: unknown) {
       setFeedback(mapAdminAuthError(err));
     } finally {
-      setGoogleLoading(false);
+      if (!redirecting) {
+        setGoogleLoading(false);
+      }
     }
   }
 
@@ -590,22 +612,27 @@ export function AdminAuthGate({
                 </button>
               </form>
 
-              {feedback ? (
+              {activeFeedback ? (
                 <div role="alert" className="space-y-2.5">
                   <div className="flex items-start gap-2.5 rounded-xl border border-[#E5C9C5] bg-[#FDF4F3] p-3 text-xs text-danger">
                     <AlertIcon size={16} className="mt-0.5 shrink-0" />
                     <div className="space-y-0.5">
-                      <p className="font-semibold">{feedback.message}</p>
-                      <p className="text-[11px] opacity-80 tabular-nums">কোড: {feedback.code}</p>
+                      <p className="font-semibold">{activeFeedback.message}</p>
+                      {activeFeedback.code ? (
+                        <p className="text-[11px] opacity-80 tabular-nums">
+                          কোড: {activeFeedback.code}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
 
-                  {feedback.showSetupTip ? (
+                  {activeFeedback.showSetupTip ? (
                     <div className="rounded-xl border border-[#E5D3B3] bg-brass-soft p-3.5 text-xs text-ink space-y-1.5">
                       <p className="font-semibold text-brass-ink">
                         Firebase সেটআপ নির্দেশনা (প্রজেক্ট: brgm2007)
                       </p>
-                      {feedback.code === 'auth/unauthorized-domain' ? (
+                      {activeFeedback.code === 'auth/unauthorized-domain' ||
+                      activeFeedback.message.includes('auth/unauthorized-domain') ? (
                         <p className="leading-relaxed text-muted">
                           Firebase Console → <strong className="text-ink">Authentication</strong> →{' '}
                           <strong className="text-ink">Settings</strong> →{' '}
