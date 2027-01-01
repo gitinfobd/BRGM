@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ivory: #FBF8F3;
+  --color-linen: #F3EDE2;
+  --color-paper: #FFFDF9;
+  --color-line: #E5DCCB;
+  --color-emerald: #0F3D34;
+  --color-emerald-deep: #0A2B24;
+  --color-emerald-soft: #E8F0ED;
+  --color-brass: #B07D2B;
+  --color-brass-ink: #8A5E19;
+  --color-brass-soft: #FBF3E4;
+  --color-ink: #1C2623;
+  --color-muted: #52615C;
+  --color-success: #156D52;
+  --color-danger: #B42318;
+  --color-warning: #9A6112;
+
+  --font-display: var(--font-display), "Cormorant Garamond", Georgia, serif;
+  --font-bn-display: var(--font-bn-display), "Noto Serif Bengali", Georgia, serif;
+  --font-sans: var(--font-bn), "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-bn: var(--font-bn), "Hind Siliguri", system-ui, sans-serif;
+
+  --shadow-paper: 0 1px 2px rgba(15, 61, 52, 0.05), 0 8px 24px -10px rgba(15, 61, 52, 0.09);
+  --shadow-card: 0 2px 6px rgba(15, 61, 52, 0.05), 0 16px 36px -18px rgba(15, 61, 52, 0.14);
+  --shadow-elevated: 0 8px 24px -8px rgba(10, 43, 36, 0.18), 0 24px 56px -24px rgba(10, 43, 36, 0.22);
+}
+
+:root {
+  color-scheme: light;
+  --grain-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #FBF8F3;
+  color: #1C2623;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  position: relative;
+  min-height: 100dvh;
+  background-color: #FBF8F3;
+  color: #1C2623;
+  font-family: var(--font-bn), "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+
+/* Subtle archival paper grain overlay */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.03;
+  background-image: var(--grain-svg);
+  background-repeat: repeat;
+}
+
+.font-display {
+  font-family: var(--font-display), "Cormorant Garamond", Georgia, serif;
+}
+
+.font-bn-display {
+  font-family: var(--font-bn-display), "Noto Serif Bengali", Georgia, serif;
+}
+
+.font-bn {
+  font-family: var(--font-bn), "Hind Siliguri", system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.shadow-paper {
+  box-shadow: var(--shadow-paper);
+}
+
+.shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+.shadow-elevated {
+  box-shadow: var(--shadow-elevated);
+}
+
+/* Safe touch scrolling rails */
+.scroll-rail,
+[data-scroll-rail] {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Heirloom double-line brass frame motif */
+.heirloom-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #E5DCCB 18%,
+    #B07D2B 50%,
+    #E5DCCB 82%,
+    transparent 100%
+  );
+}
+
+/* Accessible focus rings in antique brass */
+:focus-visible {
+  outline: 2px solid #B07D2B;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Accessible skip-to-content link */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 100;
+  background-color: #0F3D34;
+  color: #FFFDF9;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.5rem;
+  border: 1px solid #B07D2B;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 150ms ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* Subtle selection tone */
+::selection {
+  background-color: #E8F0ED;
+  color: #0A2B24;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

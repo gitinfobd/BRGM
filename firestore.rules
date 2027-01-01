@@ -1,0 +1,559 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — BRGM Reunion Portal (brgm2007)
+// ===============================================================
+//
+// Trusted Admin Authority:
+//   - request.auth.token.email == 'ummmcanikissyou@gmail.com'
+//   - request.auth.token.email_verified == true
+//   - Never derived from Firestore document fields.
+//
+// Note on Authentication:
+//   - Students are signed in anonymously on load via ensureStudentSession().
+//   - No collection allows unauthenticated access.
+//
+// Collection: registrations/{uid}   [PRIVATE PII — owner or admin read only]
+// Document ID: Firebase Auth UID (request.auth.uid)
+// Fields (12 required + 1 optional = 13 allowed, no extras):
+//   - uid: string (required, immutable, == request.auth.uid)
+//   - fullName: string (required, 2..120 chars)
+//   - nickName: string (optional for legacy docs, 0..50 chars)
+//   - batch: int (required, 2007..2027)
+//   - email: string (required, valid email, 5..254 chars)
+//   - phone: string (required, 11-digit BD 01XXXXXXXXX or legacy 14-char +8801XXXXXXXXX)
+//   - presentAddress: string (required, 4..300 chars)
+//   - occupation: string (required, 0..120 chars)
+//   - memoryNote: string (required, 0..500 chars)
+//   - showNamePublicly: bool (required)
+//   - registrationCode: string (required, immutable, BRGM-YYYY-XXXX)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time on create & update)
+//
+// Collection: directory/{uid}       [PUBLIC NON-PII ONLY — NO email/phone/address]
+// Document ID: Firebase Auth UID (request.auth.uid)
+// Written atomically with registrations/{uid} via writeBatch in registerStudent().
+// Fields (7 required + 1 optional = 8 allowed, no extras):
+//   - uid: string (required, immutable, == request.auth.uid)
+//   - displayName: string (required, 2..120 chars; matches fullName or 'প্রাক্তন ছাত্রী' / legacy 'Alumna')
+//   - nickName: string (optional for legacy docs, 0..50 chars; matches registration when public, else '')
+//   - batch: int (required, 2007..2027; matches registrations/{uid}.batch)
+//   - occupation: string (required, 0..120 chars; matches registration)
+//   - memoryNote: string (required, 0..500 chars; matches registration)
+//   - registrationCode: string (required, immutable, BRGM-YYYY-XXXX)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection: poll_options/{optionId}
+// Document ID: Firestore auto-generated ID
+// Fields (13 exact, no extras):
+//   - category: string (required, 'date' | 'fee' | 'spot')
+//   - title: string (required, 2..100 chars)
+//   - subtitle: string (required, 0..180 chars)
+//   - eventDate: string (required, '' or YYYY-MM-DD for 'date'; '' otherwise)
+//   - feeAmount: int | null (required, 0..1000000 for 'fee' or null; null otherwise)
+//   - location: string (required, 0..140 chars)
+//   - normalizedKey: string (required, 5..100 chars, starts with '<category>:')
+//   - createdByUid: string (required, == request.auth.uid on create)
+//   - createdByName: string (required, 1..80 chars)
+//   - createdByBatch: int (required, 2007..2027)
+//   - voteCount: int (required, == 0 on create, >= 0, atomic +-1 on vote)
+//   - status: string (required, 'active' on create, 'active' | 'hidden')
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection: poll_votes/{voteId}
+// Document ID: '${uid}_${category}' (strictly scoped to caller and category)
+// Fields (4 exact, no extras):
+//   - uid: string (required, immutable, == request.auth.uid)
+//   - category: string (required, immutable, 'date' | 'fee' | 'spot')
+//   - optionId: string (required, 1..128 chars, [a-zA-Z0-9_-]+)
+//   - updatedAt: timestamp (required, == request.time on create & update)
+//
+// Collection: reunion_config/{docId} (only docId == 'settings' is writable)
+// Fields (updatedAt & updatedBy required; others optional to support merge:true):
+//   - votingOpen: bool (optional, defaults to open when doc/field absent)
+//   - officialDate: string (optional, 0..120 chars)
+//   - officialFee: string (optional, 0..120 chars)
+//   - officialSpot: string (optional, 0..160 chars)
+//   - announcement: string (optional, 0..600 chars)
+//   - updatedAt: timestamp (required, == request.time on create & update)
+//   - updatedBy: string (required, == request.auth.token.email, <= 254 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Utility Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && ('email' in request.auth.token)
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email == 'ummmcanikissyou@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isRegisteredStudent() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/registrations/$(request.auth.uid));
+    }
+
+    // Voting defaults to open when reunion_config/settings does not exist yet
+    // or when votingOpen has not been explicitly written by a partial merge.
+    function reunionVotingOpen() {
+      let settingsPath = /databases/$(database)/documents/reunion_config/settings;
+      return !exists(settingsPath)
+        || !('votingOpen' in get(settingsPath).data)
+        || get(settingsPath).data.votingOpen == true;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Field Format & Range Helpers
+    // ===============================================================
+
+    function isValidBatch(batch) {
+      return batch is int && batch >= 2007 && batch <= 2027;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidPhone(phone) {
+      return phone is string
+        && (
+          (phone.size() == 11 && phone.matches("^01[0-9]{9}$"))
+          || (phone.size() == 14 && phone.matches("^\\+8801[0-9]{9}$"))
+        );
+    }
+
+    function isValidIsoDate(dateStr) {
+      return dateStr is string
+        && dateStr.size() == 10
+        && dateStr.matches("^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$");
+    }
+
+    function isValidRegistrationCode(code) {
+      return code is string
+        && code.size() == 14
+        && code.matches("^BRGM-20(0[7-9]|1[0-9]|2[0-7])-[A-HJ-NP-Z2-9]{4}$");
+    }
+
+    function isValidOptionId(optionId) {
+      return optionId is string
+        && optionId.size() >= 1
+        && optionId.size() <= 128
+        && optionId.matches("^[a-zA-Z0-9_-]+$");
+    }
+
+    function isValidPollCategory(category) {
+      return category is string && category in ['date', 'fee', 'spot'];
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidRegistration(data) {
+      let allowed = [
+        'uid',
+        'fullName',
+        'nickName',
+        'batch',
+        'email',
+        'phone',
+        'presentAddress',
+        'occupation',
+        'memoryNote',
+        'showNamePublicly',
+        'registrationCode',
+        'createdAt',
+        'updatedAt'
+      ];
+      let required = [
+        'uid',
+        'fullName',
+        'batch',
+        'email',
+        'phone',
+        'presentAddress',
+        'occupation',
+        'memoryNote',
+        'showNamePublicly',
+        'registrationCode',
+        'createdAt',
+        'updatedAt'
+      ];
+      return data.keys().hasOnly(allowed)
+        && data.keys().hasAll(required)
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && (!('nickName' in data) || (data.nickName is string && data.nickName.size() <= 50))
+        && isValidBatch(data.batch)
+        && isValidEmail(data.email)
+        && isValidPhone(data.phone)
+        && data.presentAddress is string && data.presentAddress.size() >= 4 && data.presentAddress.size() <= 300
+        && data.occupation is string && data.occupation.size() <= 120
+        && data.memoryNote is string && data.memoryNote.size() <= 500
+        && data.showNamePublicly is bool
+        && isValidRegistrationCode(data.registrationCode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryEntry(data) {
+      let allowed = [
+        'uid',
+        'displayName',
+        'nickName',
+        'batch',
+        'occupation',
+        'memoryNote',
+        'registrationCode',
+        'createdAt'
+      ];
+      let required = [
+        'uid',
+        'displayName',
+        'batch',
+        'occupation',
+        'memoryNote',
+        'registrationCode',
+        'createdAt'
+      ];
+      return data.keys().hasOnly(allowed)
+        && data.keys().hasAll(required)
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120
+        && (!('nickName' in data) || (data.nickName is string && data.nickName.size() <= 50))
+        && isValidBatch(data.batch)
+        && data.occupation is string && data.occupation.size() <= 120
+        && data.memoryNote is string && data.memoryNote.size() <= 500
+        && isValidRegistrationCode(data.registrationCode)
+        && data.createdAt is timestamp;
+    }
+
+    // Ensures public directory writes stay atomically consistent with the
+    // owner's private registration and respect showNamePublicly privacy choice.
+    function matchesOwnRegistration(uid, dirData) {
+      let regPath = /databases/$(database)/documents/registrations/$(uid);
+      let reg = getAfter(regPath).data;
+      return existsAfter(regPath)
+        && reg.registrationCode == dirData.registrationCode
+        && reg.batch == dirData.batch
+        && reg.occupation == dirData.occupation
+        && reg.memoryNote == dirData.memoryNote
+        && (
+          (reg.showNamePublicly == true
+            && dirData.displayName == reg.fullName
+            && (!('nickName' in dirData) || dirData.nickName == (('nickName' in reg) ? reg.nickName : '')))
+          || (reg.showNamePublicly == false
+            && dirData.displayName in ['প্রাক্তন ছাত্রী', 'Alumna']
+            && (!('nickName' in dirData) || dirData.nickName == ''))
+        );
+    }
+
+    function isValidPollOption(data) {
+      let allowed = [
+        'category',
+        'title',
+        'subtitle',
+        'eventDate',
+        'feeAmount',
+        'location',
+        'normalizedKey',
+        'createdByUid',
+        'createdByName',
+        'createdByBatch',
+        'voteCount',
+        'status',
+        'createdAt'
+      ];
+      let validEventDate =
+        (data.category == 'date' && (data.eventDate == '' || isValidIsoDate(data.eventDate)))
+        || (data.category != 'date' && data.eventDate == '');
+      let validFeeAmount =
+        (data.category == 'fee' && (data.feeAmount == null || (data.feeAmount is int && data.feeAmount >= 0 && data.feeAmount <= 1000000)))
+        || (data.category != 'fee' && data.feeAmount == null);
+
+      return data.keys().hasOnly(allowed)
+        && data.keys().hasAll(allowed)
+        && isValidPollCategory(data.category)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.subtitle is string && data.subtitle.size() <= 180
+        && data.eventDate is string && data.eventDate.size() <= 20
+        && validEventDate
+        && validFeeAmount
+        && data.location is string && data.location.size() <= 140
+        && data.normalizedKey is string
+        && data.normalizedKey.size() >= 5
+        && data.normalizedKey.size() <= 100
+        && data.normalizedKey.matches("^" + data.category + ":.+$")
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80
+        && isValidBatch(data.createdByBatch)
+        && data.voteCount is int && data.voteCount >= 0
+        && data.status is string && data.status in ['active', 'hidden']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPollVote(data) {
+      let allowed = ['uid', 'category', 'optionId', 'updatedAt'];
+      return data.keys().hasOnly(allowed)
+        && data.keys().hasAll(allowed)
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && isValidPollCategory(data.category)
+        && isValidOptionId(data.optionId)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReunionSettings(data) {
+      let allowed = [
+        'votingOpen',
+        'officialDate',
+        'officialFee',
+        'officialSpot',
+        'announcement',
+        'updatedAt',
+        'updatedBy'
+      ];
+      return data.keys().hasOnly(allowed)
+        && data.keys().hasAll(['updatedAt', 'updatedBy'])
+        && (!('votingOpen' in data) || data.votingOpen is bool)
+        && (!('officialDate' in data) || (data.officialDate is string && data.officialDate.size() <= 120))
+        && (!('officialFee' in data) || (data.officialFee is string && data.officialFee.size() <= 120))
+        && (!('officialSpot' in data) || (data.officialSpot is string && data.officialSpot.size() <= 160))
+        && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 600))
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.token.email
+        && data.updatedBy.size() <= 254;
+    }
+
+    // ===============================================================
+    // Atomic Vote & Moderation Helpers
+    // ===============================================================
+
+    function isValidPollOptionStatusUpdate() {
+      return isAdmin()
+        && isValidPollOption(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['active', 'hidden'];
+    }
+
+    function isValidPollVoteCounterUpdate(optionId) {
+      let votePath = /databases/$(database)/documents/poll_votes/$(request.auth.uid + '_' + resource.data.category);
+      // Increment covers: (1) first vote in category, (2) switching from another option.
+      let isIncrement =
+        request.resource.data.voteCount == resource.data.voteCount + 1
+        && resource.data.status == 'active'
+        && existsAfter(votePath)
+        && getAfter(votePath).data.optionId == optionId
+        && getAfter(votePath).data.category == resource.data.category
+        && getAfter(votePath).data.uid == request.auth.uid
+        && (!exists(votePath) || get(votePath).data.optionId != optionId);
+      // Decrement covers: (2) switching away from this option, (3) toggling off (delete).
+      // Allowed even if admin later hid this option so voters are never trapped.
+      let isDecrement =
+        request.resource.data.voteCount == resource.data.voteCount - 1
+        && resource.data.voteCount > 0
+        && exists(votePath)
+        && get(votePath).data.optionId == optionId
+        && (!existsAfter(votePath) || getAfter(votePath).data.optionId != optionId);
+
+      return isAuthenticated()
+        && isRegisteredStudent()
+        && reunionVotingOpen()
+        && isValidPollOption(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voteCount'])
+        && request.resource.data.voteCount is int
+        && request.resource.data.voteCount >= 0
+        && math.abs(request.resource.data.voteCount - resource.data.voteCount) == 1
+        && (isIncrement || isDecrement);
+    }
+
+    function isValidVoteOptionIncrement(optionId, category) {
+      let targetPath = /databases/$(database)/documents/poll_options/$(optionId);
+      return isValidOptionId(optionId)
+        && exists(targetPath)
+        && get(targetPath).data.status == 'active'
+        && get(targetPath).data.category == category
+        && getAfter(targetPath).data.voteCount == get(targetPath).data.voteCount + 1;
+    }
+
+    function isValidVoteOptionDecrement(optionId) {
+      let prevPath = /databases/$(database)/documents/poll_options/$(optionId);
+      return isValidOptionId(optionId)
+        && (
+          !exists(prevPath)
+          || get(prevPath).data.voteCount == 0
+          || getAfter(prevPath).data.voteCount == get(prevPath).data.voteCount - 1
+        );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Private Student Registrations (PII — strictly owner or admin read)
+    match /registrations/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isOwner(uid)
+        && uidUnchanged()
+        && isValidRegistration(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.registrationCode.matches("^BRGM-" + string(request.resource.data.batch) + "-[A-HJ-NP-Z2-9]{4}$")
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isOwner(uid)
+        && uidNotModified()
+        && isValidRegistration(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'registrationCode', 'createdAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 2. Public Non-PII Alumnae Directory (NO email, phone, or presentAddress)
+    match /directory/{uid} {
+      allow read: if isAuthenticated();
+
+      allow create: if isOwner(uid)
+        && uidUnchanged()
+        && isValidDirectoryEntry(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && matchesOwnRegistration(uid, request.resource.data);
+
+      allow update: if isOwner(uid)
+        && uidNotModified()
+        && isValidDirectoryEntry(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'registrationCode', 'createdAt'])
+        && matchesOwnRegistration(uid, request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // 3. Reunion Poll Options (non-PII; read open to authenticated sessions
+    //    to support both active feed, duplicate check by category, and admin view)
+    match /poll_options/{optionId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated()
+        && (isAdmin() || (isRegisteredStudent() && reunionVotingOpen()))
+        && isValidPollOption(request.resource.data)
+        && request.resource.data.status == 'active'
+        && request.resource.data.voteCount == 0
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isValidPollOptionStatusUpdate()
+        || isValidPollVoteCounterUpdate(optionId);
+
+      allow delete: if false;
+    }
+
+    // 4. Individual Votes (one doc per student per category: '${uid}_${category}')
+    match /poll_votes/{voteId} {
+      // Allows own missing-doc tx.get via voteId check, own where('uid', '==', uid)
+      // list query via resource.data.uid check, and admin full access.
+      allow read: if isAuthenticated() && (
+        voteId == request.auth.uid + '_date'
+        || voteId == request.auth.uid + '_fee'
+        || voteId == request.auth.uid + '_spot'
+        || (resource != null && resource.data.uid == request.auth.uid)
+        || isAdmin()
+      );
+
+      allow create: if isAuthenticated()
+        && isRegisteredStudent()
+        && reunionVotingOpen()
+        && isValidPollVote(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && voteId == request.auth.uid + '_' + request.resource.data.category
+        && request.resource.data.updatedAt == request.time
+        && isValidVoteOptionIncrement(
+          request.resource.data.optionId,
+          request.resource.data.category
+        );
+
+      allow update: if isAuthenticated()
+        && isRegisteredStudent()
+        && reunionVotingOpen()
+        && isValidPollVote(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'category'])
+        && request.resource.data.uid == request.auth.uid
+        && voteId == request.auth.uid + '_' + request.resource.data.category
+        && request.resource.data.optionId != resource.data.optionId
+        && request.resource.data.updatedAt == request.time
+        && isValidVoteOptionDecrement(resource.data.optionId)
+        && isValidVoteOptionIncrement(
+          request.resource.data.optionId,
+          request.resource.data.category
+        );
+
+      allow delete: if isAuthenticated()
+        && isRegisteredStudent()
+        && reunionVotingOpen()
+        && resource.data.uid == request.auth.uid
+        && voteId == request.auth.uid + '_' + resource.data.category
+        && isValidVoteOptionDecrement(resource.data.optionId);
+    }
+
+    // 5. Reunion Official Configuration (single doc: reunion_config/settings)
+    match /reunion_config/{docId} {
+      allow read: if isAuthenticated();
+
+      allow create, update: if docId == 'settings'
+        && isAdmin()
+        && isValidReunionSettings(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny Everything Else
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
