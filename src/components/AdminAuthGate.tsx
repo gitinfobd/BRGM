@@ -6,10 +6,9 @@ import Link from 'next/link';
 import {
   sendEmailVerification,
   signInWithEmailAndPassword,
-  signInWithPopup,
   type User,
 } from 'firebase/auth';
-import { auth, googleProvider } from '@/lib/firebase';
+import { auth, signInWithGoogle } from '@/lib/firebase';
 import {
   AlertIcon,
   CheckIcon,
@@ -25,6 +24,7 @@ import {
 export interface AdminAuthGateProps {
   currentUser: User | null;
   isMatchedAdminEmail: boolean;
+  initialError?: string | null;
   onSignOut: () => Promise<void>;
   onReloadUser?: () => Promise<void>;
 }
@@ -140,6 +140,7 @@ function GoogleMark() {
 export function AdminAuthGate({
   currentUser,
   isMatchedAdminEmail,
+  initialError = null,
   onSignOut,
   onReloadUser,
 }: AdminAuthGateProps) {
@@ -158,16 +159,30 @@ export function AdminAuthGate({
   const signedInEmail = currentUser?.email ?? '';
   const isUnverifiedMatchedAdmin =
     isSignedInNonAnon && isMatchedAdminEmail && currentUser.emailVerified !== true;
+  const isStudentAccount = isSignedInNonAnon && !isMatchedAdminEmail;
   const busy = googleLoading || emailLoading || signOutLoading || verifyLoading || reloadLoading;
 
   async function handleGoogleSignIn() {
     setFeedback(null);
     setGoogleLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithGoogle();
+      if (result.redirected) {
+        return;
+      }
+      if (result.errorMessage && result.errorCode) {
+        setFeedback({
+          code: result.errorCode,
+          message: result.errorMessage,
+          showSetupTip:
+            result.errorCode === 'auth/unauthorized-domain' ||
+            result.errorCode === 'auth/operation-not-allowed' ||
+            result.errorCode === 'auth/admin-restricted-operation',
+        });
+      }
+      setGoogleLoading(false);
     } catch (err: unknown) {
       setFeedback(mapAdminAuthError(err));
-    } finally {
       setGoogleLoading(false);
     }
   }
@@ -318,7 +333,59 @@ export function AdminAuthGate({
 
           <div className="heirloom-rule my-6" aria-hidden="true" />
 
-          {isSignedInNonAnon ? (
+          {isStudentAccount ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#C6DDD4] bg-emerald-soft/60 p-4 text-left">
+                <div className="flex items-start gap-3">
+                  <ShieldIcon size={18} className="mt-0.5 shrink-0 text-emerald" />
+                  <div className="min-w-0 space-y-1.5 text-sm">
+                    <h2 className="font-semibold text-emerald-deep">
+                      আপনি ছাত্রী অ্যাকাউন্ট হিসেবে লগইন আছেন
+                    </h2>
+                    {signedInEmail ? (
+                      <p className="text-xs text-ink/90 break-all">
+                        বর্তমান অ্যাকাউন্ট: <span className="font-semibold">{signedInEmail}</span>
+                      </p>
+                    ) : null}
+                    <p className="text-xs leading-relaxed text-muted">
+                      এই অ্যাডমিন ডেস্কটি শুধুমাত্র পুনর্মিলনী কমিটির জন্য সংরক্ষিত। আপনার QR পাস
+                      দেখতে, তথ্য আপডেট করতে এবং ভোট দিতে মূল পুনর্মিলনী পোর্টালে ফিরে যান।
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {feedback ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#E5C9C5] bg-[#FDF4F3] px-3.5 py-2.5 text-xs text-danger"
+                >
+                  {feedback.message}
+                </div>
+              ) : null}
+
+              <div className="space-y-2.5 pt-1">
+                <Link
+                  href="/"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-3 text-sm font-semibold text-paper shadow-paper transition-colors hover:bg-emerald-deep"
+                >
+                  <HomeIcon size={16} />
+                  <span>পুনর্মিলনী পোর্টালে ফিরে যান</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOutClick()}
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-linen px-4 py-2.5 text-sm font-semibold text-emerald-deep transition-colors hover:border-brass hover:bg-brass-soft disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <SignOutIcon size={16} />
+                  <span>
+                    {signOutLoading ? 'সাইন আউট হচ্ছে...' : 'অন্য অ্যাকাউন্টে সাইন ইন করুন'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : isSignedInNonAnon ? (
             <div className="space-y-4">
               <div
                 role="alert"
@@ -422,11 +489,14 @@ export function AdminAuthGate({
             </div>
           ) : (
             <div className="space-y-5">
-              {currentUser?.isAnonymous ? (
-                <p className="rounded-lg border border-line bg-linen/70 px-3 py-2 text-center text-xs text-muted">
-                  বর্তমানে আপনি সাধারণ ছাত্রী সেশনে ব্রাউজ করছেন। অ্যাডমিন প্যানেলে প্রবেশ করতে
-                  অনুমোদিত অ্যাকাউন্ট দিয়ে সাইন ইন করুন।
-                </p>
+              {initialError && !feedback ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-xl border border-[#E5C9C5] bg-[#FDF4F3] p-3 text-xs text-danger"
+                >
+                  <AlertIcon size={16} className="mt-0.5 shrink-0" />
+                  <p className="font-semibold">{initialError}</p>
+                </div>
               ) : null}
 
               <button
@@ -555,8 +625,8 @@ export function AdminAuthGate({
                         <p className="leading-relaxed text-muted">
                           Firebase Console → <strong className="text-ink">Authentication</strong> →{' '}
                           <strong className="text-ink">Sign-in method</strong> থেকে{' '}
-                          <strong className="text-ink">Google</strong> এবং ছাত্রীদের জন্য{' '}
-                          <strong className="text-ink">Anonymous</strong> চালু করুন।
+                          <strong className="text-ink">Google</strong> চালু করুন (Anonymous Auth
+                          প্রয়োজন নেই)।
                         </p>
                       )}
                     </div>

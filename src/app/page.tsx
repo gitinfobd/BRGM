@@ -3,25 +3,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import BatchRollCall from '@/components/BatchRollCall';
+import CountdownBanner from '@/components/CountdownBanner';
+import EventSchedule from '@/components/EventSchedule';
 import Footer from '@/components/Footer';
-import Header from '@/components/Header';
+import Header, { type PortalAuthUser } from '@/components/Header';
 import HeroSection from '@/components/HeroSection';
 import { AlertIcon, CheckIcon, CloseIcon } from '@/components/Icons';
 import RegistrationForm from '@/components/RegistrationForm';
 import ReunionPassCard from '@/components/ReunionPassCard';
 import VotingStudio from '@/components/VotingStudio';
-import { auth, ensureStudentSession, initAnalyticsClient } from '@/lib/firebase';
+import {
+  auth,
+  completeRedirectSignIn,
+  initAnalyticsClient,
+  signInWithGoogle,
+  signOutCurrentUser,
+} from '@/lib/firebase';
 import {
   formatFirebaseError,
   registerStudent,
+  subscribeAllVotes,
   subscribeDirectory,
   subscribeMyRegistration,
-  subscribeMyVotes,
   subscribePollOptions,
   subscribeReunionSettings,
 } from '@/lib/firestore';
 import {
   DEFAULT_REUNION_SETTINGS,
+  isAuthorizedAdminEmail,
   type PollCategory,
   type PollOption,
   type PollVote,
@@ -32,8 +41,11 @@ import {
 } from '@/types/reunion';
 
 export default function HomePage() {
-  const [uid, setUid] = useState<string | null>(null);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<PortalAuthUser | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const [firestoreErrors, setFirestoreErrors] = useState<Record<string, string>>({});
 
   const [directory, setDirectory] = useState<PublicDirectoryEntry[]>([]);
@@ -42,15 +54,15 @@ export default function HomePage() {
   const [pollOptions, setPollOptions] = useState<PollOption[]>([]);
   const [loadingPolls, setLoadingPolls] = useState(true);
 
+  const [allVotes, setAllVotes] = useState<PollVote[]>([]);
   const [settings, setSettings] = useState<ReunionSettings>(DEFAULT_REUNION_SETTINGS);
 
   const [myRegistration, setMyRegistration] = useState<StudentRegistration | null>(null);
-  const [myVoteDocs, setMyVoteDocs] = useState<PollVote[]>([]);
-
   const [isEditingRegistration, setIsEditingRegistration] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const anonAttemptedRef = useRef(false);
+  const adminCheckSeqRef = useRef(0);
+  const uid = authUser?.uid ?? null;
 
   const scrollToSection = useCallback((sectionId: string) => {
     const el = document.getElementById(sectionId);
@@ -79,64 +91,76 @@ export default function HomePage() {
     });
   }, []);
 
-  const handleEnsureSession = useCallback(async (): Promise<string | null> => {
-    if (auth.currentUser) {
-      setUid(auth.currentUser.uid);
-      setAuthNotice(null);
-      setFirestoreErrors({});
-      return auth.currentUser.uid;
+  const handleSignInGoogle = useCallback(async () => {
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const result = await signInWithGoogle();
+      if (result.redirected) {
+        return;
+      }
+      if (result.errorMessage) {
+        setAuthError(result.errorMessage);
+      }
+    } finally {
+      setAuthLoading(false);
     }
-    const result = await ensureStudentSession();
-    if (result.user) {
-      setUid(result.user.uid);
-      setAuthNotice(null);
-      setFirestoreErrors({});
-      return result.user.uid;
-    }
-    if (result.errorMessage) {
-      setAuthNotice(result.errorMessage);
-      setLoadingDirectory(false);
-      setLoadingPolls(false);
-    }
-    return null;
   }, []);
 
-  // Initialize Analytics + Firebase Auth session cleanly on mount
+  const handleSignOut = useCallback(async () => {
+    setAuthError(null);
+    setIsEditingRegistration(false);
+    try {
+      await signOutCurrentUser();
+    } catch {
+      setAuthError('লগআউট করতে সমস্যা হয়েছে। অনুগ্রহ করে পেজটি রিফ্রেশ করুন।');
+    }
+  }, []);
+
+  // Initialize Analytics, complete any redirect sign-in, and listen to Google Auth state
   useEffect(() => {
     void initAnalyticsClient();
 
     let active = true;
+    void completeRedirectSignIn().then((result) => {
+      if (!active) {
+        return;
+      }
+      if (result.errorMessage) {
+        setAuthError(result.errorMessage);
+      }
+    });
+
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (!active) {
         return;
       }
-      if (user) {
-        setUid(user.uid);
-        setAuthNotice(null);
-        setFirestoreErrors({});
+      adminCheckSeqRef.current += 1;
+      const currentSeq = adminCheckSeqRef.current;
+
+      if (!user || user.isAnonymous) {
+        setAuthUser(null);
+        setIsAdmin(false);
+        setMyRegistration(null);
         return;
       }
 
-      setUid(null);
-      setMyRegistration(null);
-      setMyVoteDocs([]);
-      setFirestoreErrors({});
-      if (!anonAttemptedRef.current) {
-        anonAttemptedRef.current = true;
-        void ensureStudentSession().then((result) => {
-          if (!active) {
-            return;
-          }
-          if (result.user) {
-            setUid(result.user.uid);
-            setAuthNotice(null);
-            setFirestoreErrors({});
-          } else if (result.errorMessage) {
-            setAuthNotice(result.errorMessage);
-            setLoadingDirectory(false);
-            setLoadingPolls(false);
+      setAuthError(null);
+      setAuthUser({
+        uid: user.uid,
+        displayName: user.displayName,
+        email: user.email,
+        photoURL: user.photoURL,
+      });
+
+      if (user.emailVerified === true && user.email) {
+        void isAuthorizedAdminEmail(user.email).then((matched) => {
+          if (active && adminCheckSeqRef.current === currentSeq) {
+            setIsAdmin(matched);
           }
         });
+      } else {
+        setIsAdmin(false);
       }
     });
 
@@ -146,12 +170,8 @@ export default function HomePage() {
     };
   }, []);
 
-  // Public real-time Firestore subscriptions (gated on authenticated UID to avoid cold-load permission-denied)
+  // Public real-time Firestore subscriptions — NO login gate required on reads
   useEffect(() => {
-    if (!uid) {
-      return;
-    }
-
     const unsubDir = subscribeDirectory(
       (entries) => {
         setDirectory(entries);
@@ -181,6 +201,18 @@ export default function HomePage() {
       false,
     );
 
+    const unsubVotes = subscribeAllVotes(
+      (votes) => {
+        setAllVotes(votes);
+        setListenerError('votes', null);
+      },
+      (err) => {
+        if (err.isPermissionOrSetup) {
+          setListenerError('votes', err.message);
+        }
+      },
+    );
+
     const unsubSettings = subscribeReunionSettings(
       (nextSettings) => {
         setSettings(nextSettings);
@@ -196,11 +228,12 @@ export default function HomePage() {
     return () => {
       unsubDir();
       unsubPolls();
+      unsubVotes();
       unsubSettings();
     };
-  }, [setListenerError, uid]);
+  }, [setListenerError]);
 
-  // Private per-user subscriptions once a session UID exists
+  // Private per-user registration subscription only when signed in
   useEffect(() => {
     if (!uid) {
       return;
@@ -219,22 +252,8 @@ export default function HomePage() {
       },
     );
 
-    const unsubVotes = subscribeMyVotes(
-      uid,
-      (votes) => {
-        setMyVoteDocs(votes);
-        setListenerError('votes', null);
-      },
-      (err) => {
-        if (err.isPermissionOrSetup) {
-          setListenerError('votes', err.message);
-        }
-      },
-    );
-
     return () => {
       unsubReg();
-      unsubVotes();
     };
   }, [setListenerError, uid]);
 
@@ -250,25 +269,18 @@ export default function HomePage() {
     if (!uid) {
       return map;
     }
-    for (const vote of myVoteDocs) {
+    for (const vote of allVotes) {
       if (vote.uid === uid && vote.optionId) {
         map[vote.category] = vote.optionId;
       }
     }
     return map;
-  }, [myVoteDocs, uid]);
+  }, [allVotes, uid]);
 
-  const firestoreNotice = useMemo(() => {
+  const publicErrorNotice = useMemo(() => {
     const values = Object.values(firestoreErrors);
     return values.length > 0 ? values[0] : null;
   }, [firestoreErrors]);
-
-  const backendNotice = useMemo(() => {
-    if (authNotice && firestoreNotice) {
-      return `${authNotice} ${firestoreNotice}`;
-    }
-    return authNotice ?? firestoreNotice;
-  }, [authNotice, firestoreNotice]);
 
   useEffect(() => {
     if (!toastMessage) {
@@ -278,20 +290,24 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
+  const handleHeroPrimaryAction = useCallback(() => {
+    if (activeRegistration || authUser) {
+      scrollToRegister();
+      return;
+    }
+    void handleSignInGoogle();
+  }, [activeRegistration, authUser, handleSignInGoogle, scrollToRegister]);
+
   const handleRegistrationSubmit = useCallback(
     async (payload: RegistrationPayload) => {
-      const activeUid = uid ?? (await handleEnsureSession());
-      if (!activeUid) {
-        throw new Error(
-          authNotice ??
-            'নিরাপদ সেশন চালু করা যায়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন অথবা Google দিয়ে সিঙ্ক করুন।',
-        );
+      if (!uid) {
+        throw new Error('নিবন্ধন সম্পন্ন করতে অনুগ্রহ করে আগে Google দিয়ে লগইন করুন।');
       }
 
-      const wasUpdate = Boolean(activeRegistration && activeRegistration.uid === activeUid);
+      const wasUpdate = Boolean(activeRegistration && activeRegistration.uid === uid);
       try {
         const saved = await registerStudent(
-          activeUid,
+          uid,
           payload,
           wasUpdate ? activeRegistration : null,
         );
@@ -301,7 +317,7 @@ export default function HomePage() {
         setToastMessage(
           wasUpdate
             ? 'আপনার নিবন্ধন তথ্য সফলভাবে হালনাগাদ করা হয়েছে।'
-            : `স্বাগতম, ${saved.fullName}! আপনার ডিজিটাল স্মারক পাস (${saved.registrationCode}) তৈরি হয়েছে — নিচে থেকে ভোট দিন।`,
+            : `স্বাগতম, ${saved.fullName}! আপনার ডিজিটাল QR পাস (${saved.registrationCode}) তৈরি হয়েছে — নিচে থেকে ভোট দিন।`,
         );
         window.setTimeout(() => scrollToRegister(), 80);
       } catch (err: unknown) {
@@ -312,30 +328,31 @@ export default function HomePage() {
         throw err;
       }
     },
-    [activeRegistration, authNotice, handleEnsureSession, scrollToRegister, setListenerError, uid],
+    [activeRegistration, scrollToRegister, setListenerError, uid],
   );
 
   return (
     <div className="flex min-h-dvh flex-col bg-ivory text-ink">
-      <Header hasRegistration={Boolean(activeRegistration)} onNavigate={scrollToSection} />
+      <Header
+        hasRegistration={Boolean(activeRegistration)}
+        authUser={authUser}
+        isAdmin={isAdmin}
+        authLoading={authLoading}
+        onNavigate={scrollToSection}
+        onSignInGoogle={handleSignInGoogle}
+        onSignOut={handleSignOut}
+      />
 
       <main id="main-content" className="flex-1">
-        {/* Calm inline backend setup notice (only when Firebase rules/Auth need setup) */}
-        {backendNotice ? (
+        {/* Calm inline backend error notice only if a public/private Firestore read fails */}
+        {publicErrorNotice ? (
           <div className="border-b border-warning/30 bg-brass-soft/90 px-4 py-3 sm:px-6 lg:px-8">
             <div className="mx-auto flex max-w-6xl items-start gap-3">
               <AlertIcon size={18} className="mt-0.5 shrink-0 text-warning" />
               <div className="min-w-0 flex-1 font-bn text-[13px] leading-[1.6] text-ink">
-                <p className="font-semibold text-brass-ink">সংযোগ বার্তা</p>
-                <p className="mt-0.5 text-muted">{backendNotice}</p>
+                <p className="font-semibold text-brass-ink">তথ্য লোড বার্তা</p>
+                <p className="mt-0.5 text-muted">{publicErrorNotice}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleEnsureSession()}
-                className="shrink-0 rounded-md border border-brass/50 bg-paper px-3 py-1.5 font-bn text-[12px] font-semibold text-emerald transition-colors hover:bg-emerald-soft active:scale-[0.97]"
-              >
-                আবার চেষ্টা করুন
-              </button>
             </div>
           </div>
         ) : null}
@@ -373,20 +390,29 @@ export default function HomePage() {
           </div>
         ) : null}
 
-        {/* Asymmetric Editorial Hero + Live Reunion Ledger */}
+        {/* 1. Asymmetric Editorial Hero + Live Reunion Ledger */}
         <HeroSection
           directory={directory}
           pollOptions={pollOptions}
           settings={settings}
+          isSignedIn={Boolean(authUser)}
           hasRegistration={Boolean(activeRegistration)}
-          onScrollToRegister={scrollToRegister}
+          authLoading={authLoading}
+          onPrimaryAction={handleHeroPrimaryAction}
           onScrollToVote={scrollToVote}
         />
 
-        {/* Registration Sheet / Digital Reunion Keepsake Pass */}
+        {/* 2. Live Heritage Emerald & Brass Countdown Banner */}
+        <CountdownBanner
+          settings={settings}
+          pollOptions={pollOptions}
+          onScrollToVote={scrollToVote}
+        />
+
+        {/* 3. Google Gate / Registration Form / QR Keepsake Pass */}
         <section
           id="register"
-          aria-label="ছাত্রী রেজিস্ট্রেশন ও ডিজিটাল রিইউনিয়ন পাস"
+          aria-label="ছাত্রী রেজিস্ট্রেশন ও ডিজিটাল QR পাস"
           className="scroll-mt-24 py-14 sm:py-20"
         >
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
@@ -402,42 +428,49 @@ export default function HomePage() {
                 key={
                   activeRegistration
                     ? `${activeRegistration.uid}-${activeRegistration.registrationCode}`
-                    : 'new'
+                    : authUser
+                      ? `signed-in-${authUser.uid}`
+                      : 'signed-out'
                 }
+                authUser={authUser}
+                authLoading={authLoading}
+                authError={authError}
                 existing={activeRegistration}
-                sessionReady={Boolean(uid)}
-                backendNotice={backendNotice}
+                backendNotice={publicErrorNotice}
+                onSignInGoogle={handleSignInGoogle}
                 onSubmit={handleRegistrationSubmit}
                 onCancelEdit={
                   activeRegistration ? () => setIsEditingRegistration(false) : undefined
                 }
-                onGoogleSynced={() => {
-                  setIsEditingRegistration(false);
-                }}
               />
             )}
           </div>
         </section>
 
-        {/* Live Reunion Decision & Voting Studio (owned by ui-voting) */}
+        {/* 4. Transparent Voting Studio (owned by ui-voting) */}
         <VotingStudio
           uid={uid}
+          authUser={authUser}
           studentRegistration={activeRegistration}
           options={pollOptions}
+          allVotes={allVotes}
           myVotes={myVotes}
           settings={settings}
           loading={loadingPolls}
-          firebaseError={backendNotice}
+          firebaseError={publicErrorNotice}
           onScrollToRegister={scrollToRegister}
-          onEnsureSession={handleEnsureSession}
+          onSignInGoogle={handleSignInGoogle}
         />
 
-        {/* 21-Batch Roll Call & Non-PII Nostalgia Wall */}
+        {/* 5. Top 5 Leaderboard, 21-Batch Roll Call, Search & Transparent Roster */}
         <BatchRollCall
           directory={directory}
           loading={loadingDirectory}
           onScrollToRegister={scrollToRegister}
         />
+
+        {/* 6. Editorial Reunion Day Roadmap */}
+        <EventSchedule />
       </main>
 
       <Footer />

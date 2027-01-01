@@ -23,8 +23,10 @@ interface HeroSectionProps {
   directory: PublicDirectoryEntry[];
   pollOptions: PollOption[];
   settings: ReunionSettings;
+  isSignedIn: boolean;
   hasRegistration: boolean;
-  onScrollToRegister: () => void;
+  authLoading?: boolean;
+  onPrimaryAction: () => void;
   onScrollToVote: () => void;
 }
 
@@ -122,8 +124,10 @@ export default function HeroSection({
   directory,
   pollOptions,
   settings,
+  isSignedIn,
   hasRegistration,
-  onScrollToRegister,
+  authLoading = false,
+  onPrimaryAction,
   onScrollToVote,
 }: HeroSectionProps) {
   const registeredCount = directory.length;
@@ -148,6 +152,14 @@ export default function HeroSection({
     { key: 'fee', snap: feeSnap, icon: <CoinIcon size={16} className="text-brass-ink" /> },
     { key: 'spot', snap: spotSnap, icon: <MapPinIcon size={16} className="text-brass-ink" /> },
   ];
+
+  const primaryLabel = hasRegistration
+    ? 'আমার QR পাস দেখুন'
+    : isSignedIn
+      ? 'রেজিস্ট্রেশন সম্পন্ন করুন'
+      : authLoading
+        ? 'Google সংযোগ হচ্ছে...'
+        : 'Google দিয়ে লগইন ও রেজিস্ট্রেশন';
 
   return (
     <section
@@ -193,19 +205,18 @@ export default function HeroSection({
 
           <p className="mt-4 max-w-xl font-bn text-[16px] sm:text-[17px] leading-[1.75] text-ink/90">
             দাখিল ২০০৭ থেকে ২০২৭ — দুই দশকের সকল প্রাক্তন ও বর্তমান ছাত্রীদের একই মঞ্চে
-            একত্রিত হওয়ার আন্তরিক আহ্বান। নিজের ডিজিটাল পাস সংগ্রহ করুন এবং সবার মতামতে
-            পুনর্মিলনীর তারিখ, ফি ও স্থান নির্ধারণ করুন।
+            একত্রিত হওয়ার আন্তরিক আহ্বান। নিজের ডিজিটাল QR পাস সংগ্রহ করুন এবং স্বচ্ছ ভোটিংয়ে
+            তারিখ, ফি ও স্থান নির্ধারণ করুন।
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3.5">
             <button
               type="button"
-              onClick={onScrollToRegister}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-md bg-emerald px-6 py-3 font-bn text-[15px] font-semibold text-paper shadow-paper transition-all hover:bg-emerald-deep active:scale-[0.98]"
+              disabled={authLoading && !isSignedIn && !hasRegistration}
+              onClick={onPrimaryAction}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-md bg-emerald px-6 py-3 font-bn text-[15px] font-semibold text-paper shadow-paper transition-all hover:bg-emerald-deep disabled:opacity-70 active:scale-[0.98]"
             >
-              <span>
-                {hasRegistration ? 'আমার পাস ও তথ্য দেখুন' : 'এখনই রেজিস্ট্রেশন করুন'}
-              </span>
+              <span>{primaryLabel}</span>
               <ArrowRightIcon size={17} />
             </button>
 
@@ -225,8 +236,8 @@ export default function HeroSection({
           <p className="mt-5 inline-flex items-start gap-2 font-bn text-[13px] leading-[1.55] text-muted">
             <ShieldIcon size={16} className="mt-0.5 shrink-0 text-success" />
             <span>
-              আপনার মোবাইল নম্বর, ইমেইল ও বর্তমান ঠিকানা সম্পূর্ণ গোপন রাখা হয় — শুধুমাত্র আপনি
-              ও পুনর্মিলনী কমিটি তা দেখতে পারবেন।
+              সবার তালিকা ও ভোট স্বচ্ছভাবে দৃশ্যমান — শুধুমাত্র আপনার মোবাইল নম্বর ও ইমেইল
+              সম্পূর্ণ গোপন রাখা হয়।
             </span>
           </p>
 
@@ -316,7 +327,6 @@ export default function HeroSection({
               </div>
             </div>
 
-            {/* Key live counters */}
             <div className="grid grid-cols-3 divide-x divide-line border-b border-line bg-linen/45">
               <div className="px-2.5 py-4 text-center sm:px-4">
                 <p className="font-bn-display text-[28px] sm:text-[32px] font-bold leading-none text-emerald tabular-nums">
@@ -347,7 +357,6 @@ export default function HeroSection({
               </div>
             </div>
 
-            {/* #1 Leading Consensus snapshots */}
             <div className="p-5 sm:p-6">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-bn text-[12px] font-semibold tracking-[0.04em] text-muted">
@@ -403,7 +412,7 @@ export default function HeroSection({
                   }}
                   className="inline-flex items-center gap-1.5 font-bn text-[13px] font-semibold text-emerald transition-colors hover:text-brass-ink"
                 >
-                  <span>বিস্তারিত ভোট দেখুন ও নতুন প্রস্তাব দিন</span>
+                  <span>বিস্তারিত ভোট ও ভোটার তালিকা দেখুন</span>
                   <ArrowRightIcon size={14} />
                 </a>
               </div>

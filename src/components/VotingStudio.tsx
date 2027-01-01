@@ -12,6 +12,7 @@ import {
   PlusIcon,
   ShieldIcon,
   SparkIcon,
+  UsersIcon,
 } from '@/components/Icons';
 import { ProposalComposer } from '@/components/ProposalComposer';
 import { castVote, formatFirebaseError } from '@/lib/firestore';
@@ -19,23 +20,33 @@ import {
   formatBdt,
   formatEventDate,
   POLL_CATEGORIES,
+  sanitizeHttpsUrl,
   toBengaliDigits,
+  type CastVoteVoterMeta,
   type PollCategory,
   type PollOption,
+  type PollVote,
   type ReunionSettings,
   type StudentRegistration,
 } from '@/types/reunion';
 
 export interface VotingStudioProps {
   uid: string | null;
+  authUser: {
+    uid: string;
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+  } | null;
   studentRegistration: StudentRegistration | null;
   options: PollOption[];
+  allVotes: PollVote[];
   myVotes: Partial<Record<PollCategory, string>>;
   settings: ReunionSettings;
   loading?: boolean;
   firebaseError?: string | null;
   onScrollToRegister: () => void;
-  onEnsureSession?: () => Promise<string | null>;
+  onSignInGoogle: () => Promise<void>;
 }
 
 interface TabConfig {
@@ -80,6 +91,101 @@ function TabIcon({ category }: { category: PollCategory }) {
   return <MapPinIcon size={16} className="shrink-0" />;
 }
 
+function GoogleMark() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29A7.18 7.18 0 0 1 4.9 12c0-.79.14-1.57.37-2.29V6.62H1.29A11.96 11.96 0 0 0 0 12c0 1.92.46 3.74 1.29 5.38l3.98-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"
+      />
+    </svg>
+  );
+}
+
+function buildVoterMeta(reg: StudentRegistration): CastVoteVoterMeta {
+  if (reg.showNamePublicly) {
+    return {
+      voterName: reg.fullName.trim().slice(0, 80) || 'প্রাক্তন ছাত্রী',
+      voterNickName: (reg.nickName ?? '').trim().slice(0, 50),
+      voterBatch: reg.batch,
+      voterPhotoURL: sanitizeHttpsUrl(reg.photoURL),
+    };
+  }
+  return {
+    voterName: 'প্রাক্তন ছাত্রী',
+    voterNickName: '',
+    voterBatch: reg.batch,
+    voterPhotoURL: '',
+  };
+}
+
+function getVoterInitial(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    return 'ছ';
+  }
+  return Array.from(trimmed)[0] ?? 'ছ';
+}
+
+function VoterAvatar({
+  photoURL,
+  name,
+  size = 'sm',
+  ring = false,
+}: {
+  photoURL: string;
+  name: string;
+  size?: 'xs' | 'sm';
+  ring?: boolean;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string>('');
+  const safeUrl = sanitizeHttpsUrl(photoURL);
+  const showImage = safeUrl.length > 0 && failedUrl !== safeUrl;
+  const dimClass = size === 'xs' ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs';
+  const ringClass = ring ? 'ring-2 ring-paper' : 'border border-brass/35';
+
+  if (showImage) {
+    return (
+      /* eslint-disable-next-line @next/next/no-img-element */
+      <img
+        src={safeUrl}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailedUrl(safeUrl)}
+        className={`${dimClass} ${ringClass} shrink-0 rounded-full bg-linen object-cover`}
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`${dimClass} ${ringClass} flex shrink-0 items-center justify-center rounded-full bg-emerald-soft font-semibold text-emerald`}
+    >
+      {getVoterInitial(name)}
+    </span>
+  );
+}
+
 function getFormattedOptionDisplay(option: PollOption): {
   primaryTitle: string;
   secondaryLabel: string;
@@ -117,14 +223,16 @@ function getFormattedOptionDisplay(option: PollOption): {
 
 export function VotingStudio({
   uid,
+  authUser,
   studentRegistration,
   options,
+  allVotes,
   myVotes,
   settings,
   loading = false,
   firebaseError = null,
   onScrollToRegister,
-  onEnsureSession,
+  onSignInGoogle,
 }: VotingStudioProps) {
   const [activeCategory, setActiveCategory] = useState<PollCategory>('date');
   const [expandedComposer, setExpandedComposer] = useState<Record<PollCategory, boolean>>({
@@ -132,8 +240,10 @@ export function VotingStudio({
     fee: false,
     spot: false,
   });
+  const [expandedVoterOptionIds, setExpandedVoterOptionIds] = useState<Record<string, boolean>>({});
   const [pendingOptionId, setPendingOptionId] = useState<string | null>(null);
   const [pendingCategory, setPendingCategory] = useState<PollCategory | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
@@ -143,6 +253,19 @@ export function VotingStudio({
     () => options.filter((opt) => opt.status === 'active'),
     [options],
   );
+
+  const votesByOption = useMemo(() => {
+    const map = new Map<string, PollVote[]>();
+    for (const vote of allVotes) {
+      const list = map.get(vote.optionId);
+      if (list) {
+        list.push(vote);
+      } else {
+        map.set(vote.optionId, [vote]);
+      }
+    }
+    return map;
+  }, [allVotes]);
 
   const currentTabConfig =
     TAB_CONFIGS.find((tab) => tab.id === activeCategory) ?? TAB_CONFIGS[0];
@@ -170,13 +293,23 @@ export function VotingStudio({
 
   const currentMyVoteId = myVotes[activeCategory] ?? null;
   const officialConfirmedValue = settings[currentTabConfig.officialKey].trim();
+  const isSignedIn = authUser !== null;
   const isRegistered = studentRegistration !== null;
   const votesCastCount = POLL_CATEGORIES.filter((cat) => Boolean(myVotes[cat])).length;
+
+  const activeVoterMeta = useMemo(
+    () => (studentRegistration ? buildVoterMeta(studentRegistration) : undefined),
+    [studentRegistration],
+  );
 
   function handleSelectCategory(next: PollCategory) {
     setActiveCategory(next);
     setActionError(null);
     setActionNotice(null);
+  }
+
+  function handleToggleVoters(optionId: string) {
+    setExpandedVoterOptionIds((prev) => ({ ...prev, [optionId]: !prev[optionId] }));
   }
 
   function handleTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, idx: number) {
@@ -200,6 +333,10 @@ export function VotingStudio({
   }
 
   function handleJumpToComposer() {
+    if (!isSignedIn) {
+      void handleGoogleSignInClick();
+      return;
+    }
     if (!isRegistered) {
       onScrollToRegister();
       return;
@@ -212,9 +349,28 @@ export function VotingStudio({
     }, 60);
   }
 
+  async function handleGoogleSignInClick() {
+    if (signingIn) {
+      return;
+    }
+    setActionError(null);
+    setSigningIn(true);
+    try {
+      await onSignInGoogle();
+    } catch (err) {
+      setActionError(formatFirebaseError(err).message);
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
   async function executeVote(optionId: string, category: PollCategory): Promise<boolean> {
     if (!settings.votingOpen) {
       setActionError('কমিটির পক্ষ থেকে বর্তমানে ভোট গ্রহণ বন্ধ রাখা হয়েছে।');
+      return false;
+    }
+    if (!authUser) {
+      setActionError('ভোট দেওয়ার জন্য অনুগ্রহ করে আগে Google দিয়ে লগইন করুন।');
       return false;
     }
     if (!studentRegistration) {
@@ -231,16 +387,13 @@ export function VotingStudio({
     setPendingCategory(category);
 
     try {
-      let activeUid = uid;
-      if (!activeUid && onEnsureSession) {
-        activeUid = await onEnsureSession();
-      }
+      const activeUid = uid ?? authUser.uid;
       if (!activeUid) {
-        setActionError('আপনার নিরাপদ সেশন এখনো চালু হয়নি। অনুগ্রহ করে পেজটি রিফ্রেশ করুন।');
+        setActionError('আপনার লগইন সেশন পাওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
         return false;
       }
 
-      const outcome = await castVote(activeUid, category, optionId);
+      const outcome = await castVote(activeUid, category, optionId, activeVoterMeta);
       if (outcome === 'added') {
         setActionNotice('আপনার ভোট সফলভাবে লাইভ তালিকায় সংরক্ষিত হয়েছে।');
       } else if (outcome === 'switched') {
@@ -284,6 +437,10 @@ export function VotingStudio({
             </h2>
             <p className="text-base leading-relaxed text-muted sm:text-lg">
               আপনার পছন্দের তারিখ, চাঁদা/ফি ও পিকনিক স্পট নির্ধারণ করুন — সবার মতামতেই চূড়ান্ত সিদ্ধান্ত হবে
+            </p>
+            <p className="inline-flex items-center gap-2 rounded-full border border-emerald/20 bg-emerald-soft/65 px-3 py-1 text-xs font-medium text-emerald">
+              <ShieldIcon size={13} className="shrink-0" />
+              <span>স্বচ্ছ ভোটিং — সবাই দেখতে পাবে কে কোন অপশনে ভোট দিয়েছেন (মোবাইল নম্বর গোপন)</span>
             </p>
           </div>
 
@@ -435,21 +592,50 @@ export function VotingStudio({
                     {officialConfirmedValue}
                   </p>
                   <p className="text-xs text-muted">
-                    স্বচ্ছতার জন্য সবার মতামত ও ভোটের তালিকা নিচে সংরক্ষিত রয়েছে।
+                    স্বচ্ছতার জন্য সবার মতামত ও ভোটদাতাদের তালিকা নিচে সংরক্ষিত রয়েছে।
                   </p>
                 </div>
               </div>
             ) : null}
 
-            {/* Registration Gate Notice (keeps live standings fully visible!) */}
-            {!loading && !isRegistered && settings.votingOpen ? (
+            {/* Smart Login / Registration Gate (keeps standings & voter lists 100% visible!) */}
+            {!loading && !isSignedIn && settings.votingOpen ? (
               <div className="flex flex-col gap-3 rounded-2xl border border-brass/35 bg-ivory px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <div className="space-y-0.5">
                   <p className="text-sm font-semibold text-ink">
-                    ভোট দিতে বা নতুন অপশন প্রস্তাব করতে উপরে রেজিস্ট্রেশন সম্পন্ন করুন
+                    ভোট দিতে বা নতুন অপশন প্রস্তাব করতে Google দিয়ে লগইন করে রেজিস্ট্রেশন করুন
                   </p>
                   <p className="text-xs leading-relaxed text-muted">
-                    লাইভ ফলাফল সবার জন্য উন্মুক্ত — নিবন্ধন করতে ১ মিনিটেরও কম সময় লাগবে।
+                    লাইভ ফলাফল ও কে কাকে ভোট দিয়েছেন তা সবার জন্য উন্মুক্ত।
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogleSignInClick()}
+                    disabled={signingIn}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald/25 bg-paper px-4 py-2.5 text-sm font-semibold text-ink shadow-paper transition-colors hover:border-emerald/50 hover:bg-emerald-soft/40 active:scale-[0.98] disabled:opacity-60"
+                  >
+                    <GoogleMark />
+                    <span>{signingIn ? 'প্রবেশ হচ্ছে...' : 'Google দিয়ে লগইন'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onScrollToRegister}
+                    className="inline-flex shrink-0 items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-emerald-deep active:scale-[0.98]"
+                  >
+                    রেজিস্ট্রেশন ফর্মে যান
+                  </button>
+                </div>
+              </div>
+            ) : !loading && isSignedIn && !isRegistered && settings.votingOpen ? (
+              <div className="flex flex-col gap-3 rounded-2xl border border-brass/35 bg-ivory px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-ink">
+                    ভোট দিতে উপরে রেজিস্ট্রেশন ফর্মটি পূরণ করুন
+                  </p>
+                  <p className="text-xs leading-relaxed text-muted">
+                    নিবন্ধন শেষ করলেই আপনার নাম ও ব্যাচসহ স্বচ্ছ ভোট দিতে পারবেন।
                   </p>
                 </div>
                 <button
@@ -473,7 +659,7 @@ export function VotingStudio({
                   <p className="text-xs text-muted">
                     {settings.announcement.trim().length > 0
                       ? settings.announcement
-                      : 'চূড়ান্ত প্রস্তুতি নিশ্চিত করা পর্যন্ত পূর্ববর্তী ভোটের ফলাফল নিচে দেখা যাবে।'}
+                      : 'চূড়ান্ত প্রস্তুতি নিশ্চিত করা পর্যন্ত পূর্ববর্তী ভোটের ফলাফল ও তালিকা নিচে দেখা যাবে।'}
                   </p>
                 </div>
               </div>
@@ -556,15 +742,15 @@ export function VotingStudio({
                 {!isRegistered ? (
                   <button
                     type="button"
-                    onClick={onScrollToRegister}
+                    onClick={!isSignedIn ? () => void handleGoogleSignInClick() : onScrollToRegister}
                     className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald px-5 py-2.5 text-sm font-semibold text-paper transition-colors hover:bg-emerald-deep active:scale-[0.98]"
                   >
-                    প্রথম প্রস্তাব দিতে নিবন্ধন করুন
+                    {!isSignedIn ? 'Google দিয়ে লগইন করুন' : 'প্রথম প্রস্তাব দিতে নিবন্ধন করুন'}
                   </button>
                 ) : null}
               </div>
             ) : (
-              <ul className="space-y-3" aria-label={`${currentTabConfig.label} ভোটের অপশনসমূহ`}>
+              <ul className="space-y-3.5" aria-label={`${currentTabConfig.label} ভোটের অপশনসমূহ`}>
                 {categoryOptions.map((option, index) => {
                   const isMyVote = currentMyVoteId === option.id;
                   const isLeading = maxVotes > 0 && option.voteCount === maxVotes;
@@ -579,6 +765,11 @@ export function VotingStudio({
                       : 0;
 
                   const { primaryTitle, secondaryLabel } = getFormattedOptionDisplay(option);
+                  const optionVoters = votesByOption.get(option.id) ?? [];
+                  const previewVoters = optionVoters.slice(0, 5);
+                  const extraVoterCount = Math.max(0, optionVoters.length - previewVoters.length);
+                  const isVotersExpanded = Boolean(expandedVoterOptionIds[option.id]);
+
                   const isThisPending = pendingOptionId === option.id;
                   const isAnyPendingInCat = pendingCategory === activeCategory;
                   const canVoteNow = isRegistered && settings.votingOpen && !isAnyPendingInCat;
@@ -626,123 +817,212 @@ export function VotingStudio({
                         />
                       ) : null}
 
-                      <div className="relative flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                        {/* Left column: Rank + Copy + Attribution */}
-                        <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                          <span
-                            aria-hidden="true"
-                            className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors ${
-                              isMyVote
-                                ? 'border-emerald bg-emerald text-paper'
-                                : isLeading
-                                  ? 'border-brass/50 bg-brass-soft text-brass-ink'
-                                  : 'border-line bg-ivory text-muted'
-                            }`}
-                          >
-                            {isMyVote ? (
-                              <CheckIcon size={15} strokeWidth={2.2} />
-                            ) : isLeading ? (
-                              <SparkIcon size={14} />
-                            ) : (
-                              toBengaliDigits(index + 1)
-                            )}
-                          </span>
-
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h4 className="font-bn-display text-lg font-semibold leading-snug text-ink sm:text-[1.25rem]">
-                                {primaryTitle}
-                              </h4>
-
-                              {isLeading ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-brass/40 bg-brass-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-brass-ink">
-                                  {isTiedLeader ? 'সমান ভোট' : 'শীর্ষে'}
-                                </span>
-                              ) : null}
-
-                              {isMyVote ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald/30 bg-emerald-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-emerald">
-                                  আপনার ভোট
-                                </span>
-                              ) : null}
-                            </div>
-
-                            {secondaryLabel ? (
-                              <p className="text-sm font-medium text-emerald">{secondaryLabel}</p>
-                            ) : null}
-
-                            {option.location.trim().length > 0 ? (
-                              <p className="inline-flex items-center gap-1 text-xs font-medium text-muted">
-                                <MapPinIcon size={13} className="shrink-0 text-brass-ink" />
-                                <span>{option.location}</span>
-                              </p>
-                            ) : null}
-
-                            {option.subtitle.trim().length > 0 ? (
-                              <p className="text-sm leading-relaxed text-muted">
-                                {option.subtitle}
-                              </p>
-                            ) : null}
-
-                            <p className="pt-0.5 text-xs text-muted">
-                              প্রস্তাবক:{' '}
-                              <span className="font-medium text-ink">{option.createdByName}</span>
-                              {' · '}
-                              <span className="tabular-nums">
-                                ব্যাচ {toBengaliDigits(option.createdByBatch)}
-                              </span>
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Right column: Vote count/share + action button */}
-                        <div className="flex items-center justify-between gap-4 border-t border-line/70 pt-3 sm:shrink-0 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
-                          <div className="flex items-baseline gap-2 sm:flex-col sm:items-end sm:gap-0">
-                            <span className="text-lg font-bold leading-none tabular-nums text-ink sm:text-xl">
-                              {toBengaliDigits(percentage)}%
-                            </span>
-                            <span className="text-xs font-medium tabular-nums text-muted">
-                              {toBengaliDigits(option.voteCount)}টি ভোট
-                            </span>
-                          </div>
-
-                          <div className="flex flex-col items-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => executeVote(option.id, activeCategory)}
-                              disabled={!canVoteNow}
-                              aria-pressed={isMyVote}
-                              aria-label={
+                      <div className="relative space-y-3 p-4 sm:p-5">
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          {/* Left column: Rank + Copy + Attribution */}
+                          <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                            <span
+                              aria-hidden="true"
+                              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors ${
                                 isMyVote
-                                  ? `${primaryTitle} — আপনার ভোট ✓ — সরাতে ক্লিক করুন`
-                                  : currentMyVoteId !== null
-                                    ? `${primaryTitle}-এ ভোট পরিবর্তন করুন`
-                                    : `${primaryTitle}-এ ভোট দিন`
-                              }
-                              className={`inline-flex min-w-[128px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 active:scale-[0.98] disabled:cursor-not-allowed ${
-                                isMyVote
-                                  ? 'border border-emerald bg-emerald text-paper hover:bg-emerald-deep disabled:opacity-60'
-                                  : currentMyVoteId !== null
-                                    ? 'border border-emerald/45 bg-paper text-emerald hover:border-emerald hover:bg-emerald-soft/60 disabled:border-line disabled:bg-linen/70 disabled:text-muted'
-                                    : 'bg-emerald text-paper hover:bg-emerald-deep disabled:bg-linen disabled:text-muted'
+                                  ? 'border-emerald bg-emerald text-paper'
+                                  : isLeading
+                                    ? 'border-brass/50 bg-brass-soft text-brass-ink'
+                                    : 'border-line bg-ivory text-muted'
                               }`}
                             >
-                              {isThisPending ? (
-                                <span
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current/35 border-t-current"
-                                />
-                              ) : isMyVote ? (
+                              {isMyVote ? (
                                 <CheckIcon size={15} strokeWidth={2.2} />
-                              ) : null}
-                              <span>{buttonLabel}</span>
-                            </button>
+                              ) : isLeading ? (
+                                <SparkIcon size={14} />
+                              ) : (
+                                toBengaliDigits(index + 1)
+                              )}
+                            </span>
 
-                            {isMyVote && settings.votingOpen && isRegistered ? (
-                              <span className="text-[11px] text-muted">সরাতে ক্লিক করুন</span>
-                            ) : null}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="font-bn-display text-lg font-semibold leading-snug text-ink sm:text-[1.25rem]">
+                                  {primaryTitle}
+                                </h4>
+
+                                {isLeading ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-brass/40 bg-brass-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-brass-ink">
+                                    {isTiedLeader ? 'সমান ভোট' : 'শীর্ষে'}
+                                  </span>
+                                ) : null}
+
+                                {isMyVote ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald/30 bg-emerald-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-emerald">
+                                    আপনার ভোট
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              {secondaryLabel ? (
+                                <p className="text-sm font-medium text-emerald">{secondaryLabel}</p>
+                              ) : null}
+
+                              {option.location.trim().length > 0 ? (
+                                <p className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+                                  <MapPinIcon size={13} className="shrink-0 text-brass-ink" />
+                                  <span>{option.location}</span>
+                                </p>
+                              ) : null}
+
+                              {option.subtitle.trim().length > 0 ? (
+                                <p className="text-sm leading-relaxed text-muted">
+                                  {option.subtitle}
+                                </p>
+                              ) : null}
+
+                              <p className="pt-0.5 text-xs text-muted">
+                                প্রস্তাবক:{' '}
+                                <span className="font-medium text-ink">{option.createdByName}</span>
+                                {' · '}
+                                <span className="tabular-nums">
+                                  ব্যাচ {toBengaliDigits(option.createdByBatch)}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Right column: Vote count/share + action button */}
+                          <div className="flex items-center justify-between gap-4 border-t border-line/70 pt-3 sm:shrink-0 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                            <div className="flex items-baseline gap-2 sm:flex-col sm:items-end sm:gap-0">
+                              <span className="text-lg font-bold leading-none tabular-nums text-ink sm:text-xl">
+                                {toBengaliDigits(percentage)}%
+                              </span>
+                              <span className="text-xs font-medium tabular-nums text-muted">
+                                {toBengaliDigits(option.voteCount)}টি ভোট
+                              </span>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void executeVote(option.id, activeCategory)}
+                                disabled={!canVoteNow}
+                                aria-pressed={isMyVote}
+                                aria-label={
+                                  isMyVote
+                                    ? `${primaryTitle} — আপনার ভোট ✓ — সরাতে ক্লিক করুন`
+                                    : currentMyVoteId !== null
+                                      ? `${primaryTitle}-এ ভোট পরিবর্তন করুন`
+                                      : `${primaryTitle}-এ ভোট দিন`
+                                }
+                                className={`inline-flex min-w-[128px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 active:scale-[0.98] disabled:cursor-not-allowed ${
+                                  isMyVote
+                                    ? 'border border-emerald bg-emerald text-paper hover:bg-emerald-deep disabled:opacity-60'
+                                    : currentMyVoteId !== null
+                                      ? 'border border-emerald/45 bg-paper text-emerald hover:border-emerald hover:bg-emerald-soft/60 disabled:border-line disabled:bg-linen/70 disabled:text-muted'
+                                      : 'bg-emerald text-paper hover:bg-emerald-deep disabled:bg-linen disabled:text-muted'
+                                }`}
+                              >
+                                {isThisPending ? (
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current/35 border-t-current"
+                                  />
+                                ) : isMyVote ? (
+                                  <CheckIcon size={15} strokeWidth={2.2} />
+                                ) : null}
+                                <span>{buttonLabel}</span>
+                              </button>
+
+                              {isMyVote && settings.votingOpen && isRegistered ? (
+                                <span className="text-[11px] text-muted">সরাতে ক্লিক করুন</span>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
+
+                        {/* Transparent Voter Stack & Expandable Voter Drawer */}
+                        {optionVoters.length > 0 ? (
+                          <div className="border-t border-line/70 pt-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                              <div className="flex items-center gap-2.5">
+                                <div className="flex -space-x-2">
+                                  {previewVoters.map((vote) => (
+                                    <VoterAvatar
+                                      key={`${vote.uid}_${vote.optionId}`}
+                                      photoURL={vote.voterPhotoURL}
+                                      name={vote.voterName || 'প্রাক্তন ছাত্রী'}
+                                      size="xs"
+                                      ring
+                                    />
+                                  ))}
+                                  {extraVoterCount > 0 ? (
+                                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brass-soft text-[10px] font-bold tabular-nums text-brass-ink ring-2 ring-paper">
+                                      +{toBengaliDigits(extraVoterCount)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <span className="text-xs tabular-nums text-muted">
+                                  {toBengaliDigits(optionVoters.length)} জন ভোট দিয়েছেন
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleVoters(option.id)}
+                                aria-expanded={isVotersExpanded}
+                                aria-controls={`voters-${option.id}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper/90 px-3 py-1.5 text-xs font-semibold text-emerald transition-colors hover:border-emerald/45 hover:bg-emerald-soft/45 active:scale-[0.98]"
+                              >
+                                <UsersIcon size={13} className="shrink-0" />
+                                <span>
+                                  {isVotersExpanded
+                                    ? 'তালিকা বন্ধ করুন'
+                                    : `ভোটদাতাদের দেখুন (${toBengaliDigits(optionVoters.length)} জন)`}
+                                </span>
+                              </button>
+                            </div>
+
+                            {isVotersExpanded ? (
+                              <div
+                                id={`voters-${option.id}`}
+                                className="mt-3 rounded-xl border border-line bg-ivory/95 p-3 sm:p-4"
+                              >
+                                <p className="mb-2.5 text-[11px] font-semibold tracking-wide text-brass-ink">
+                                  স্বচ্ছ ভোটদাতাদের তালিকা · মোবাইল নম্বর ও ইমেইল সম্পূর্ণ গোপন
+                                </p>
+                                <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                  {optionVoters.map((vote) => {
+                                    const displayName =
+                                      vote.voterName.trim().length > 0 && vote.voterName.trim() !== 'Alumna'
+                                        ? vote.voterName.trim()
+                                        : 'প্রাক্তন ছাত্রী';
+                                    const nick = vote.voterNickName.trim();
+                                    return (
+                                      <li
+                                        key={`list-${vote.uid}_${vote.optionId}`}
+                                        className="flex items-center gap-2.5 rounded-lg border border-line/80 bg-paper px-3 py-2"
+                                      >
+                                        <VoterAvatar
+                                          photoURL={vote.voterPhotoURL}
+                                          name={displayName}
+                                          size="sm"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <p className="truncate text-xs font-semibold text-ink">
+                                            {displayName}
+                                            {nick.length > 0 ? (
+                                              <span className="font-normal text-muted"> ({nick})</span>
+                                            ) : null}
+                                          </p>
+                                          <span className="mt-0.5 inline-block rounded-full border border-emerald/20 bg-emerald-soft/60 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-emerald">
+                                            ব্যাচ {toBengaliDigits(vote.voterBatch)}
+                                          </span>
+                                        </div>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     </li>
                   );
@@ -755,8 +1035,10 @@ export function VotingStudio({
               <ProposalComposer
                 key={activeCategory}
                 category={activeCategory}
-                uid={uid}
+                uid={uid ?? authUser?.uid ?? null}
+                hasAuthUser={isSignedIn}
                 studentRegistration={studentRegistration}
+                voterMeta={activeVoterMeta}
                 existingOptions={categoryOptions}
                 existingVoteOptionId={currentMyVoteId}
                 votingOpen={settings.votingOpen}
@@ -766,7 +1048,7 @@ export function VotingStudio({
                 }
                 onScrollToRegister={onScrollToRegister}
                 onVoteExisting={(optionId) => executeVote(optionId, activeCategory)}
-                onEnsureSession={onEnsureSession}
+                onSignInGoogle={handleGoogleSignInClick}
               />
             </div>
           </div>

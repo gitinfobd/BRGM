@@ -22,7 +22,9 @@ import {
   isValidEmail,
   normalizeBdPhone,
   normalizeOptionKey,
+  sanitizeHttpsUrl,
   toDateSafe,
+  type CastVoteVoterMeta,
   type PollCategory,
   type PollOption,
   type PollOptionStatus,
@@ -81,35 +83,35 @@ export function formatFirebaseError(err: unknown): FirebaseErrorInfo {
       return {
         code,
         message:
-          'নিরাপত্তা নিয়ম অনুযায়ী এই কাজের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন অথবা আয়োজকদের সাথে যোগাযোগ করুন।',
+          'নিরাপত্তা নিয়ম অনুযায়ী এই কাজের অনুমতি পাওয়া যায়নি। অনুগ্রহ করে Google দিয়ে সাইন-ইন করে আবার চেষ্টা করুন।',
         isPermissionOrSetup: true,
       };
     }
     if (code === 'unauthenticated') {
       return {
         code,
-        message: 'আপনার সেশনটি সক্রিয় নয়। অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+        message: 'এই কাজটি করতে অনুগ্রহ করে আগে Google দিয়ে সাইন-ইন করুন।',
         isPermissionOrSetup: true,
       };
     }
     if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
       return {
         code,
-        message: 'এই সাইন-ইন পদ্ধতিটি এখনো চালু করা হয়নি। অনুগ্রহ করে আয়োজকদের জানান।',
+        message: 'Google দিয়ে সাইন-ইন পদ্ধতিটি এখনো চালু করা হয়নি। অনুগ্রহ করে আয়োজকদের জানান।',
         isPermissionOrSetup: true,
       };
     }
     if (code === 'auth/unauthorized-domain') {
       return {
         code,
-        message: 'এই ডোমেইন থেকে প্রবেশের অনুমতি এখনো যুক্ত করা হয়নি।',
+        message: 'এই ওয়েবসাইটের ঠিকানাটি এখনো অনুমোদিত তালিকায় যুক্ত করা হয়নি।',
         isPermissionOrSetup: true,
       };
     }
     if (code === 'auth/popup-blocked') {
       return {
         code,
-        message: 'ব্রাউজার পপ-আপ উইন্ডোটি আটকে দিয়েছে। পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।',
+        message: 'ব্রাউজার পপ-আপ আটকে দিয়েছে। অনুগ্রহ করে পপ-আপ অনুমতি দিয়ে আবার চেষ্টা করুন।',
         isPermissionOrSetup: false,
       };
     }
@@ -130,7 +132,7 @@ export function formatFirebaseError(err: unknown): FirebaseErrorInfo {
     if (code === 'unavailable' || code === 'auth/network-request-failed') {
       return {
         code,
-        message: 'এই মুহূর্তে সার্ভারে সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
+        message: 'সার্ভারে সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
         isPermissionOrSetup: false,
       };
     }
@@ -180,6 +182,9 @@ function toDirectoryEntry(id: string, data: DocumentData): PublicDirectoryEntry 
     displayName: normalizeLegacyAlumna(asString(data.displayName, DEFAULT_ALUMNA_LABEL)),
     nickName: asString(data.nickName),
     batch: asBatch(data.batch),
+    presentArea: asString(data.presentArea),
+    photoURL: sanitizeHttpsUrl(asString(data.photoURL)),
+    culturalInterest: asString(data.culturalInterest),
     occupation: asString(data.occupation),
     memoryNote: asString(data.memoryNote),
     registrationCode: asString(data.registrationCode),
@@ -198,6 +203,9 @@ function toRegistration(id: string, data: DocumentData): StudentRegistration {
     presentAddress: asString(data.presentAddress),
     occupation: asString(data.occupation),
     memoryNote: asString(data.memoryNote),
+    photoURL: sanitizeHttpsUrl(asString(data.photoURL)),
+    tshirtSize: asString(data.tshirtSize),
+    culturalInterest: asString(data.culturalInterest),
     showNamePublicly: Boolean(data.showNamePublicly),
     registrationCode: asString(data.registrationCode),
     createdAt: data.createdAt ?? null,
@@ -231,6 +239,10 @@ function toPollVote(data: DocumentData): PollVote {
     uid: asString(data.uid),
     category: asPollCategory(data.category),
     optionId: asString(data.optionId),
+    voterName: asString(data.voterName),
+    voterNickName: asString(data.voterNickName),
+    voterBatch: asBatch(data.voterBatch),
+    voterPhotoURL: sanitizeHttpsUrl(asString(data.voterPhotoURL)),
     updatedAt: data.updatedAt ?? null,
   };
 }
@@ -239,9 +251,12 @@ function toReunionSettings(data: DocumentData | undefined): ReunionSettings {
   if (!data) {
     return { ...DEFAULT_REUNION_SETTINGS };
   }
+  const isoRaw = asString(data.officialEventDateIso).trim();
+  const officialEventDateIso = /^\d{4}-\d{2}-\d{2}$/.test(isoRaw) ? isoRaw : '';
   return {
     votingOpen: typeof data.votingOpen === 'boolean' ? data.votingOpen : true,
     officialDate: asString(data.officialDate),
+    officialEventDateIso,
     officialFee: asString(data.officialFee),
     officialSpot: asString(data.officialSpot),
     announcement: asString(data.announcement),
@@ -287,6 +302,21 @@ export function subscribePollOptions(
         return aTime - bTime;
       });
       onData(items);
+    },
+    (err) => {
+      onError?.(formatFirebaseError(err));
+    },
+  );
+}
+
+export function subscribeAllVotes(
+  onData: (votes: PollVote[]) => void,
+  onError?: (err: FirebaseErrorInfo) => void,
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, POLL_VOTES_COL),
+    (snapshot) => {
+      onData(snapshot.docs.map((snap) => toPollVote(snap.data())));
     },
     (err) => {
       onError?.(formatFirebaseError(err));
@@ -366,7 +396,7 @@ export async function registerStudent(
   existing?: StudentRegistration | null,
 ): Promise<StudentRegistration> {
   if (!uid) {
-    throw new Error('আপনার নিরাপদ সেশন পাওয়া যায়নি। অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।');
+    throw new Error('নিবন্ধন সম্পন্ন করতে অনুগ্রহ করে আগে Google দিয়ে সাইন-ইন করুন।');
   }
 
   const fullName = payload.fullName.trim().slice(0, 120);
@@ -377,6 +407,9 @@ export async function registerStudent(
   const presentAddress = payload.presentAddress.trim().slice(0, 300);
   const occupation = payload.occupation.trim().slice(0, 120);
   const memoryNote = payload.memoryNote.trim().slice(0, 500);
+  const photoURL = sanitizeHttpsUrl(payload.photoURL);
+  const tshirtSize = (payload.tshirtSize ?? '').trim().slice(0, 30);
+  const culturalInterest = (payload.culturalInterest ?? '').trim().slice(0, 80);
   const showNamePublicly = Boolean(payload.showNamePublicly);
 
   if (fullName.length < 2) {
@@ -405,6 +438,7 @@ export async function registerStudent(
 
   const displayName = showNamePublicly ? fullName : DEFAULT_ALUMNA_LABEL;
   const publicNickName = showNamePublicly ? nickName : '';
+  const publicPhotoURL = showNamePublicly ? photoURL : '';
   const nowServer = serverTimestamp();
 
   const regRef = doc(db, REGISTRATIONS_COL, uid);
@@ -421,13 +455,20 @@ export async function registerStudent(
       presentAddress,
       occupation,
       memoryNote,
+      photoURL,
+      tshirtSize,
+      culturalInterest,
       showNamePublicly,
       updatedAt: nowServer,
     });
+    // STRICTLY non-PII: never store email, phone, or tshirtSize in public directory.
     batch.update(dirRef, {
       displayName,
       nickName: publicNickName,
       batch: payload.batch,
+      presentArea: presentAddress,
+      photoURL: publicPhotoURL,
+      culturalInterest,
       occupation,
       memoryNote,
     });
@@ -442,17 +483,23 @@ export async function registerStudent(
       presentAddress,
       occupation,
       memoryNote,
+      photoURL,
+      tshirtSize,
+      culturalInterest,
       showNamePublicly,
       registrationCode,
       createdAt: nowServer,
       updatedAt: nowServer,
     });
-    // STRICTLY non-PII: never store email, phone, or presentAddress in public directory.
+    // STRICTLY non-PII: never store email, phone, or tshirtSize in public directory.
     batch.set(dirRef, {
       uid,
       displayName,
       nickName: publicNickName,
       batch: payload.batch,
+      presentArea: presentAddress,
+      photoURL: publicPhotoURL,
+      culturalInterest,
       occupation,
       memoryNote,
       registrationCode,
@@ -472,6 +519,9 @@ export async function registerStudent(
     presentAddress,
     occupation,
     memoryNote,
+    photoURL,
+    tshirtSize,
+    culturalInterest,
     showNamePublicly,
     registrationCode,
     createdAt: isUpdate && existing ? existing.createdAt : new Date(),
@@ -483,13 +533,25 @@ export async function castVote(
   uid: string,
   category: PollCategory,
   optionId: string,
+  voterMeta?: CastVoteVoterMeta,
 ): Promise<'added' | 'switched' | 'removed'> {
   if (!uid) {
-    throw new Error('ভোট দেওয়ার জন্য আপনার সেশন চালু থাকা প্রয়োজন। অনুগ্রহ করে পেজটি রিফ্রেশ করুন।');
+    throw new Error('ভোট দেওয়ার জন্য অনুগ্রহ করে আগে Google দিয়ে সাইন-ইন করুন।');
   }
   if (!optionId) {
     throw new Error('অনুগ্রহ করে একটি সঠিক অপশন নির্বাচন করুন।');
   }
+
+  const voteDocPayload = {
+    uid,
+    category,
+    optionId,
+    voterName: normalizeLegacyAlumna(voterMeta?.voterName ?? '').slice(0, 80),
+    voterNickName: (voterMeta?.voterNickName ?? '').trim().slice(0, 50),
+    voterBatch: asBatch(voterMeta?.voterBatch),
+    voterPhotoURL: sanitizeHttpsUrl(voterMeta?.voterPhotoURL),
+    updatedAt: serverTimestamp(),
+  };
 
   const voteRef = doc(db, POLL_VOTES_COL, `${uid}_${category}`);
   const targetOptionRef = doc(db, POLL_OPTIONS_COL, optionId);
@@ -534,12 +596,7 @@ export async function castVote(
 
     // (b) Switch vote from another option in the same category
     if (prevOptionId) {
-      tx.set(voteRef, {
-        uid,
-        category,
-        optionId,
-        updatedAt: serverTimestamp(),
-      });
+      tx.set(voteRef, voteDocPayload);
       if (prevOptionRef && prevSnap && prevSnap.exists()) {
         const prevCount = Math.max(0, Math.floor(asNumber(prevSnap.data().voteCount, 0)));
         if (prevCount > 0) {
@@ -551,12 +608,7 @@ export async function castVote(
     }
 
     // (a) First vote in this category
-    tx.set(voteRef, {
-      uid,
-      category,
-      optionId,
-      updatedAt: serverTimestamp(),
-    });
+    tx.set(voteRef, voteDocPayload);
     tx.update(targetOptionRef, { voteCount: currentTargetCount + 1 });
     return 'added';
   });
@@ -569,9 +621,10 @@ export async function proposePollOption(
   input: ProposeOptionInput,
   existingVoteOptionId?: string | null,
   autoVote: boolean = !existingVoteOptionId,
+  voterMeta?: CastVoteVoterMeta,
 ): Promise<PollOption> {
   if (!uid) {
-    throw new Error('নতুন প্রস্তাব যোগ করার জন্য আপনার সেশন চালু থাকা প্রয়োজন।');
+    throw new Error('নতুন প্রস্তাব যোগ করার জন্য অনুগ্রহ করে আগে Google দিয়ে সাইন-ইন করুন।');
   }
 
   const title = input.title.trim().slice(0, 100);
@@ -630,7 +683,17 @@ export async function proposePollOption(
 
   let finalVoteCount = 0;
   if (autoVote) {
-    await castVote(uid, input.category, newDocRef.id);
+    await castVote(
+      uid,
+      input.category,
+      newDocRef.id,
+      voterMeta ?? {
+        voterName: safeAuthorName,
+        voterNickName: '',
+        voterBatch: safeBatch,
+        voterPhotoURL: '',
+      },
+    );
     finalVoteCount = 1;
   }
 
@@ -666,6 +729,13 @@ export async function updateReunionSettings(
   }
   if (typeof settings.officialDate === 'string') {
     payload.officialDate = settings.officialDate.trim().slice(0, 120);
+  }
+  if (typeof settings.officialEventDateIso === 'string') {
+    const trimmedIso = settings.officialEventDateIso.trim();
+    if (trimmedIso.length > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedIso)) {
+      throw new Error('অনুগ্রহ করে YYYY-MM-DD ফরম্যাটে সঠিক অনুষ্ঠানের তারিখ দিন।');
+    }
+    payload.officialEventDateIso = trimmedIso;
   }
   if (typeof settings.officialFee === 'string') {
     payload.officialFee = settings.officialFee.trim().slice(0, 120);
@@ -877,6 +947,8 @@ export function exportRegistrationsCsv(rows: StudentRegistration[]): void {
     'মোবাইল / Phone',
     'বর্তমান ঠিকানা / Present Address',
     'পেশা / Occupation',
+    'উপহার সাইজ / Size',
+    'সাংস্কৃতিক আগ্রহ / Cultural',
     'স্মৃতি বা সালাম / Memory Note',
     'পাবলিক প্রদর্শন / Visibility',
     'নিবন্ধনের তারিখ / Registered At',
@@ -897,6 +969,8 @@ export function exportRegistrationsCsv(rows: StudentRegistration[]): void {
         row.phone,
         row.presentAddress,
         row.occupation,
+        row.tshirtSize,
+        row.culturalInterest,
         row.memoryNote,
         row.showNamePublicly ? 'নাম প্রকাশিত' : 'গোপন (প্রাক্তন ছাত্রী)',
         formattedDate,

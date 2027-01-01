@@ -30,8 +30,8 @@ export default function Footer() {
             <p className="mt-4 inline-flex items-start gap-2 font-bn text-[13px] leading-[1.6] text-paper/85">
               <LockIcon size={15} className="mt-0.5 shrink-0 text-[#E6C98C]" />
               <span>
-                মোবাইল নম্বর, ইমেইল ও বর্তমান ঠিকানা সম্পূর্ণ গোপন রাখা হয় — শুধুমাত্র আপনি ও
-                অনুমোদিত পুনর্মিলনী কমিটি তা দেখতে পারবেন।
+                সবার তালিকা ও ভোট স্বচ্ছভাবে দৃশ্যমান — শুধুমাত্র মোবাইল নম্বর ও ইমেইল সম্পূর্ণ
+                গোপন থাকে।
               </span>
             </p>
           </div>
@@ -46,8 +46,11 @@ export default function Footer() {
             <a href="#batches" className="text-paper/90 transition-colors hover:text-[#F0D6A0]">
               ব্যাচ ওয়াল
             </a>
-            <Link href="/admin" className="text-[#F0D6A0] transition-colors hover:text-paper">
-              অ্যাডমিন
+            <a href="#schedule" className="text-paper/90 transition-colors hover:text-[#F0D6A0]">
+              অনুষ্ঠানসূচি
+            </a>
+            <Link href="/admin" className="text-paper/65 transition-colors hover:text-[#F0D6A0]">
+              অ্যাডমিন প্যানেল
             </Link>
           </nav>
         </div>

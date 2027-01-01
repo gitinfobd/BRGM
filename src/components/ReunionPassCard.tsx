@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
+import QRCode from 'qrcode';
 import {
   ArrowRightIcon,
   CheckIcon,
   CopyIcon,
   DownloadIcon,
   EditIcon,
+  ShareIcon,
   ShieldIcon,
 } from '@/components/Icons';
 import {
@@ -20,6 +22,10 @@ interface ReunionPassCardProps {
   registration: StudentRegistration;
   onEdit: () => void;
   onScrollToVote: () => void;
+}
+
+function buildQrPayload(reg: StudentRegistration): string {
+  return `BRGM|${reg.registrationCode}|Batch-${reg.batch}|${reg.fullName}`;
 }
 
 function drawRoundedRect(
@@ -44,47 +50,7 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-function drawFallbackRosette(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  scale: number,
-): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 56, 0, Math.PI * 2);
-  ctx.fillStyle = '#0A2B24';
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#D8B474';
-  ctx.stroke();
-
-  drawRoundedRect(ctx, -28, -28, 56, 56, 4);
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = '#E6C98C';
-  ctx.stroke();
-
-  ctx.save();
-  ctx.rotate(Math.PI / 4);
-  drawRoundedRect(ctx, -28, -28, 56, 56, 4);
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = '#B07D2B';
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 26, 0, Math.PI * 2);
-  ctx.lineWidth = 1.8;
-  ctx.strokeStyle = '#E6C98C';
-  ctx.stroke();
-
-  ctx.restore();
-}
-
-function loadLogoImage(src: string): Promise<HTMLImageElement | null> {
+function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new window.Image();
     let settled = false;
@@ -147,7 +113,10 @@ function fitTextSingleLine(
   return minSize;
 }
 
-async function renderPassPng(registration: StudentRegistration): Promise<Blob | null> {
+async function renderPassPng(
+  registration: StudentRegistration,
+  qrDataUrl: string | null,
+): Promise<Blob | null> {
   if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
     try {
       await document.fonts.ready;
@@ -156,7 +125,23 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
     }
   }
 
-  const logoImg = await loadLogoImage('/images/brgm-logo.png');
+  let effectiveQrUrl = qrDataUrl;
+  if (!effectiveQrUrl) {
+    try {
+      effectiveQrUrl = await QRCode.toDataURL(buildQrPayload(registration), {
+        width: 240,
+        margin: 1,
+        color: { dark: '#0A2B24', light: '#FFFDF9' },
+      });
+    } catch {
+      effectiveQrUrl = null;
+    }
+  }
+
+  const [logoImg, qrImg] = await Promise.all([
+    loadImageSafe('/images/brgm-logo.png'),
+    effectiveQrUrl ? loadImageSafe(effectiveQrUrl) : Promise.resolve(null),
+  ]);
 
   const width = 1200;
   const height = 680;
@@ -176,9 +161,9 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle warm brass halo behind medallion
-  const glow = ctx.createRadialGradient(990, 255, 24, 990, 255, 340);
-  glow.addColorStop(0, 'rgba(216, 180, 116, 0.18)');
+  // Subtle warm brass halo behind right column
+  const glow = ctx.createRadialGradient(990, 290, 24, 990, 290, 340);
+  glow.addColorStop(0, 'rgba(216, 180, 116, 0.16)');
   glow.addColorStop(1, 'rgba(216, 180, 116, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
@@ -198,38 +183,58 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
   drawCornerFlourish(ctx, 56, height - 56, 1, -1);
   drawCornerFlourish(ctx, width - 56, height - 56, -1, -1);
 
-  // Vertical hairline separating identity column and medallion column
+  // Vertical divider separating identity & QR verification column
   ctx.strokeStyle = 'rgba(230, 201, 140, 0.25)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(815, 110);
-  ctx.lineTo(815, 560);
+  ctx.moveTo(815, 96);
+  ctx.lineTo(815, 568);
   ctx.stroke();
 
-  // Top header title
+  // Top header with small logo medallion
+  if (logoImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(124, 128, 36, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFDF9';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#D8B474';
+    ctx.stroke();
+    ctx.clip();
+    const pad = 7;
+    const maxDim = 72 - pad * 2;
+    const ratio = Math.min(maxDim / logoImg.naturalWidth, maxDim / logoImg.naturalHeight);
+    const drawW = logoImg.naturalWidth * ratio;
+    const drawH = logoImg.naturalHeight * ratio;
+    ctx.drawImage(logoImg, 124 - drawW / 2, 128 - drawH / 2, drawW, drawH);
+    ctx.restore();
+  }
+
+  const titleX = logoImg ? 182 : 88;
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#E6C98C';
-  ctx.font = '600 16px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('ডিজিটাল রিইউনিয়ন স্মারক পাস  ·  OFFICIAL KEEPSAKE PASS', 88, 84);
+  ctx.font = '600 15px "Hind Siliguri", system-ui, sans-serif';
+  ctx.fillText('ডিজিটাল রিইউনিয়ন QR পাস  ·  OFFICIAL KEEPSAKE PASS', titleX, 88);
 
   ctx.fillStyle = '#FFFDF9';
-  ctx.font = '600 32px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText('BEGOM ROKEYA GIRLS MADRASAH REUNION', 88, 116);
+  ctx.font = '600 28px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText('BEGOM ROKEYA GIRLS MADRASAH REUNION', titleX, 116);
 
   ctx.fillStyle = 'rgba(255, 253, 249, 0.82)';
-  ctx.font = '500 19px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('বেগম রোকেয়া গার্লস মাদ্রাসা পুনর্মিলনী  ·  দাখিল ২০০৭–২০২৭', 88, 160);
+  ctx.font = '500 18px "Hind Siliguri", system-ui, sans-serif';
+  ctx.fillText('বেগম রোকেয়া গার্লস মাদ্রাসা পুনর্মিলনী  ·  দাখিল ২০০৭–২০২৭', titleX, 152);
 
   // Double horizontal brass divider
   ctx.fillStyle = 'rgba(216, 180, 116, 0.75)';
-  ctx.fillRect(88, 204, 690, 1.5);
+  ctx.fillRect(88, 200, 690, 1.5);
   ctx.fillStyle = 'rgba(216, 180, 116, 0.32)';
-  ctx.fillRect(88, 210, 690, 1);
+  ctx.fillRect(88, 206, 690, 1);
 
   // Student identity block
   ctx.fillStyle = '#E6C98C';
   ctx.font = '600 15px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('নিবন্ধিত ছাত্রী', 88, 238);
+  ctx.fillText('নিবন্ধিত ছাত্রী', 88, 236);
 
   const safeName = registration.fullName.trim() || 'প্রাক্তন ছাত্রী';
   const nameSize = fitTextSingleLine(
@@ -246,15 +251,14 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
   ctx.fillText(safeName, 88, 266);
 
   const cleanNick = registration.nickName.trim();
-  const afterNameY = cleanNick.length > 0 ? 334 : 338;
   if (cleanNick.length > 0) {
     ctx.fillStyle = '#F3DFB4';
     ctx.font = '500 22px "Hind Siliguri", system-ui, sans-serif';
-    ctx.fillText(`ডাকনাম: ${cleanNick}`, 88, afterNameY);
+    ctx.fillText(`ডাকনাম: ${cleanNick}`, 88, 332);
   }
 
   // Batch & verified pills
-  const pillY = cleanNick.length > 0 ? 382 : 362;
+  const pillY = cleanNick.length > 0 ? 380 : 356;
   drawRoundedRect(ctx, 88, pillY, 278, 48, 24);
   ctx.fillStyle = 'rgba(230, 201, 140, 0.14)';
   ctx.fill();
@@ -264,7 +268,11 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
 
   ctx.fillStyle = '#F3DFB4';
   ctx.font = '600 19px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText(`Dakhil ${registration.batch}  ·  দাখিল ${toBengaliDigits(registration.batch)}`, 112, pillY + 11);
+  ctx.fillText(
+    `Dakhil ${registration.batch}  ·  দাখিল ${toBengaliDigits(registration.batch)}`,
+    112,
+    pillY + 11,
+  );
 
   drawRoundedRect(ctx, 382, pillY, 210, 48, 24);
   ctx.fillStyle = 'rgba(21, 109, 82, 0.45)';
@@ -286,58 +294,44 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
   // Registration code box
   ctx.fillStyle = '#E6C98C';
   ctx.font = '600 14px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('রেজিস্ট্রেশন কোড', 88, 500);
+  ctx.fillText('রেজিস্ট্রেশন কোড', 88, 498);
 
   ctx.fillStyle = '#FFFDF9';
   ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-  ctx.fillText(registration.registrationCode || `BRGM-${registration.batch}`, 88, 526);
+  ctx.fillText(registration.registrationCode || `BRGM-${registration.batch}`, 88, 524);
 
-  // Right column — official Madrasah logo inside ivory circular brass-rimmed crest
-  const cx = 988;
-  const cy = 262;
-  const radius = 102;
-  if (logoImg) {
-    ctx.save();
-    // Outer brass halo ring
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius + 9, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(230, 201, 140, 0.55)';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
+  // Right column — REAL Scannable QR Code inside ivory frame
+  const qrSize = 228;
+  const qrX = 990 - qrSize / 2;
+  const qrY = 148;
+  drawRoundedRect(ctx, qrX - 18, qrY - 18, qrSize + 36, qrSize + 36, 18);
+  ctx.fillStyle = '#FFFDF9';
+  ctx.fill();
+  ctx.strokeStyle = '#D8B474';
+  ctx.lineWidth = 3;
+  ctx.stroke();
 
-    // Ivory circular medallion
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#FFFDF9';
-    ctx.fill();
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = '#D8B474';
-    ctx.stroke();
-
-    // Clip and draw logo centered with generous padding
-    ctx.clip();
-    const pad = 20;
-    const maxDim = radius * 2 - pad * 2;
-    const ratio = Math.min(maxDim / logoImg.naturalWidth, maxDim / logoImg.naturalHeight);
-    const drawW = logoImg.naturalWidth * ratio;
-    const drawH = logoImg.naturalHeight * ratio;
-    ctx.drawImage(logoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
-    ctx.restore();
+  if (qrImg) {
+    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
   } else {
-    drawFallbackRosette(ctx, cx, cy, 1.55);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#0A2B24';
+    ctx.font = '700 18px ui-monospace, monospace';
+    ctx.fillText(registration.registrationCode, 990, qrY + qrSize / 2);
   }
 
   ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5E3BC';
+  ctx.font = '600 17px "Hind Siliguri", system-ui, sans-serif';
+  ctx.fillText('অনুষ্ঠানের দিন স্ক্যান করুন', 990, qrY + qrSize + 34);
+
   ctx.fillStyle = '#E6C98C';
-  ctx.font = '600 18px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('একুশটি ব্যাচ, এক প্রাঙ্গণে', cx, 404);
-  ctx.fillStyle = '#FFFDF9';
-  ctx.font = 'italic 600 22px "Noto Serif Bengali", "Cormorant Garamond", Georgia, serif';
-  ctx.fillText('স্মৃতির মিলনমেলা', cx, 434);
+  ctx.font = 'italic 600 20px "Noto Serif Bengali", Georgia, serif';
+  ctx.fillText('একুশটি ব্যাচ, এক প্রাঙ্গণে', 990, qrY + qrSize + 68);
 
   ctx.fillStyle = 'rgba(255, 253, 249, 0.78)';
   ctx.font = '500 14px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText(`তারিখ: ${formatTimestamp(registration.createdAt, 'আজ')}`, cx, 486);
+  ctx.fillText(`ইস্যু: ${formatTimestamp(registration.createdAt, 'আজ')}`, 990, qrY + qrSize + 104);
 
   // Footer strip
   ctx.textAlign = 'left';
@@ -350,7 +344,7 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
 
   ctx.fillStyle = 'rgba(255, 253, 249, 0.75)';
   ctx.font = '500 15px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('ব্যক্তিগত যোগাযোগের তথ্য সম্পূর্ণ গোপন রাখা হয়।', 88, 610);
+  ctx.fillText('মোবাইল নম্বর ও ইমেইল সম্পূর্ণ গোপন রাখা হয়।', 88, 610);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#E6C98C';
@@ -362,41 +356,84 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
   });
 }
 
+async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const temp = document.createElement('textarea');
+    temp.value = text;
+    temp.style.position = 'fixed';
+    temp.style.opacity = '0';
+    document.body.appendChild(temp);
+    temp.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(temp);
+    return ok;
+  }
+}
+
 export default function ReunionPassCard({
   registration,
   onEdit,
   onScrollToVote,
 }: ReunionPassCardProps) {
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const cleanNick = registration.nickName.trim();
+  const qrPayload = useMemo(() => buildQrPayload(registration), [registration]);
+
+  useEffect(() => {
+    let active = true;
+    void QRCode.toDataURL(qrPayload, {
+      width: 220,
+      margin: 1,
+      color: { dark: '#0A2B24', light: '#FFFDF9' },
+    })
+      .then((url) => {
+        if (active) {
+          setQrDataUrl(url);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setQrDataUrl(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [qrPayload]);
+
+  const portalUrl = 'https://brgm.vercel.app';
+  const whatsappInviteUrl = useMemo(() => {
+    const text = `বেগম রোকেয়া গার্লস মাদ্রাসা পুনর্মিলনীতে (দাখিল ২০০৭–২০২৭) আমি রেজিস্ট্রেশন করেছি! ব্যাচ ${registration.batch}-এর সব বান্ধবী, এখনই যুক্ত হয়ে নিজের QR পাস সংগ্রহ করো ও ভোট দাও: ${portalUrl}`;
+    return `https://wa.me/?text=${encodeURIComponent(text)}`;
+  }, [registration.batch]);
 
   const handleCopyCode = async () => {
-    const code = registration.registrationCode;
-    if (!code) {
+    if (!registration.registrationCode) {
       return;
     }
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-    } catch {
-      const temp = document.createElement('textarea');
-      temp.value = code;
-      temp.style.position = 'fixed';
-      temp.style.opacity = '0';
-      document.body.appendChild(temp);
-      temp.select();
-      try {
-        document.execCommand('copy');
-        setCopied(true);
-      } catch {
-        setCopied(false);
-      }
-      document.body.removeChild(temp);
-    }
-    window.setTimeout(() => setCopied(false), 2200);
+    const ok = await copyTextSafe(registration.registrationCode);
+    setCopiedCode(ok);
+    window.setTimeout(() => setCopiedCode(false), 2200);
+  };
+
+  const handleCopyLink = async () => {
+    const url = typeof window !== 'undefined' ? window.location.origin : portalUrl;
+    const ok = await copyTextSafe(url);
+    setCopiedLink(ok);
+    window.setTimeout(() => setCopiedLink(false), 2200);
   };
 
   const handleDownload = async () => {
@@ -406,7 +443,7 @@ export default function ReunionPassCard({
     setDownloading(true);
     setDownloadNote(null);
     try {
-      const blob = await renderPassPng(registration);
+      const blob = await renderPassPng(registration, qrDataUrl);
       if (!blob) {
         setDownloadNote('এই ব্রাউজারে পাস ছবি তৈরি করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
         return;
@@ -429,9 +466,8 @@ export default function ReunionPassCard({
 
   return (
     <div className="space-y-5">
-      {/* Letterpress emerald-and-brass keepsake invitation card */}
+      {/* Letterpress emerald-and-brass QR keepsake pass */}
       <div className="relative overflow-hidden rounded-xl border border-brass/70 bg-gradient-to-br from-emerald via-[#0C332B] to-emerald-deep p-6 text-paper shadow-elevated sm:p-8 lg:p-10">
-        {/* Corner heirloom L-ornaments */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute left-3 top-3 h-6 w-6 border-l-2 border-t-2 border-[#E6C98C]/75"
@@ -448,7 +484,6 @@ export default function ReunionPassCard({
           aria-hidden="true"
           className="pointer-events-none absolute bottom-3 right-3 h-6 w-6 border-b-2 border-r-2 border-[#E6C98C]/75"
         />
-        {/* Inner hairline border */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-2.5 rounded-lg border border-[#E6C98C]/25"
@@ -456,11 +491,22 @@ export default function ReunionPassCard({
 
         <div className="relative grid grid-cols-1 gap-6 md:grid-cols-12 md:items-center">
           <div className="min-w-0 md:col-span-8">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E6C98C]/45 bg-[#0A2B24]/70 px-3 py-1">
-              <CheckIcon size={13} className="text-[#9BE2C5]" />
-              <span className="font-bn text-[11px] font-semibold text-[#E8F7F0]">
-                নিবন্ধন সম্পন্ন
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-paper p-1 ring-1 ring-[#E6C98C]/80">
+                <Image
+                  src="/images/brgm-logo.png"
+                  alt="বেগম রোকেয়া গার্লস মাদ্রাসার লোগো"
+                  width={44}
+                  height={44}
+                  className="h-full w-full object-contain"
+                />
               </span>
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E6C98C]/45 bg-[#0A2B24]/70 px-3 py-1">
+                <CheckIcon size={13} className="text-[#9BE2C5]" />
+                <span className="font-bn text-[11px] font-semibold text-[#E8F7F0]">
+                  নিবন্ধন সম্পন্ন · QR ভেরিফায়েড
+                </span>
+              </div>
             </div>
 
             <p className="mt-4 font-display text-[17px] sm:text-[20px] font-semibold uppercase tracking-[0.08em] text-[#E6C98C]">
@@ -487,13 +533,18 @@ export default function ReunionPassCard({
               ) : null}
             </h2>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center rounded-full border border-[#E6C98C]/55 bg-paper/10 px-3.5 py-1 font-bn text-[13px] font-semibold text-[#F5E3BC] tabular-nums">
                 দাখিল ব্যাচ {toBengaliDigits(registration.batch)} ({registration.batch})
               </span>
-              {registration.occupation.trim().length > 0 ? (
-                <span className="font-bn text-[13px] text-paper/85">
-                  {registration.occupation}
+              {registration.tshirtSize ? (
+                <span className="inline-flex items-center rounded-full border border-paper/25 bg-[#0A2B24]/60 px-3 py-1 font-bn text-[12px] font-medium text-paper/90">
+                  উপহার সাইজ: {registration.tshirtSize}
+                </span>
+              ) : null}
+              {registration.culturalInterest ? (
+                <span className="inline-flex items-center rounded-full border border-paper/25 bg-[#0A2B24]/60 px-3 py-1 font-bn text-[12px] font-medium text-paper/90">
+                  {registration.culturalInterest}
                 </span>
               ) : null}
             </div>
@@ -513,29 +564,41 @@ export default function ReunionPassCard({
                 onClick={handleCopyCode}
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-md border border-[#E6C98C]/45 bg-paper/10 px-3.5 py-2 font-bn text-[13px] font-semibold text-[#F5E3BC] transition-colors hover:bg-paper/20 active:scale-[0.97]"
               >
-                {copied ? <CheckIcon size={15} className="text-[#9BE2C5]" /> : <CopyIcon size={15} />}
-                <span>{copied ? 'কপি হয়েছে' : 'কোড কপি করুন'}</span>
+                {copiedCode ? (
+                  <CheckIcon size={15} className="text-[#9BE2C5]" />
+                ) : (
+                  <CopyIcon size={15} />
+                )}
+                <span>{copiedCode ? 'কপি হয়েছে' : 'কোড কপি করুন'}</span>
               </button>
             </div>
           </div>
 
+          {/* Real Scannable QR Code Column */}
           <div className="flex flex-col items-start text-left md:col-span-4 md:items-center md:border-l md:border-[#E6C98C]/20 md:pl-6 md:text-center">
-            <span className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full bg-paper p-2.5 ring-2 ring-[#E6C98C]/85 ring-offset-2 ring-offset-[#0B2E27] shadow-card sm:h-32 sm:w-32">
-              <Image
-                src="/images/brgm-logo.png"
-                alt="বেগম রোকেয়া গার্লস মাদ্রাসার লোগো"
-                width={128}
-                height={128}
-                className="h-full w-full object-contain"
-              />
-            </span>
-            <p className="mt-4 font-bn-display text-[19px] font-semibold italic text-[#F5E3BC]">
-              স্মৃতির মিলনমেলা
+            <div className="rounded-xl border-2 border-[#E6C98C]/85 bg-paper p-3 shadow-card">
+              {qrDataUrl ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={qrDataUrl}
+                  alt={`QR পাস কোড ${registration.registrationCode}`}
+                  width={156}
+                  height={156}
+                  className="h-36 w-36 sm:h-40 sm:w-40"
+                />
+              ) : (
+                <div className="flex h-36 w-36 items-center justify-center bg-ivory font-mono text-[12px] text-emerald sm:h-40 sm:w-40">
+                  QR তৈরি হচ্ছে...
+                </div>
+              )}
+            </div>
+            <p className="mt-3 font-bn text-[13px] font-semibold text-[#F5E3BC]">
+              অনুষ্ঠানের দিন প্রবেশপথে স্ক্যান করুন
             </p>
-            <p className="mt-1 font-bn text-[12px] text-paper/75">
+            <p className="mt-1 font-bn text-[11px] text-paper/75">
               ইস্যু: {formatTimestamp(registration.createdAt, 'আজ')}
             </p>
-            <p className="mt-2 inline-flex items-center gap-1.5 font-bn text-[12px] text-paper/80">
+            <p className="mt-1.5 inline-flex items-center gap-1.5 font-bn text-[11px] text-paper/80">
               <ShieldIcon size={13} className="text-[#9BE2C5]" />
               <span>
                 {registration.showNamePublicly
@@ -547,39 +610,66 @@ export default function ReunionPassCard({
         </div>
       </div>
 
-      {/* Action bar below keepsake card */}
-      <div className="flex flex-col gap-3 rounded-xl border border-line bg-paper p-4 shadow-paper sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
-          <button
-            type="button"
-            disabled={downloading}
-            onClick={handleDownload}
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-md bg-emerald px-5 py-2.5 font-bn text-[14px] font-semibold text-paper shadow-paper transition-all hover:bg-emerald-deep disabled:opacity-65 active:scale-[0.98]"
-          >
-            <DownloadIcon size={16} />
-            <span>
-              {downloading ? 'পাস ছবি তৈরি হচ্ছে...' : 'পাস ডাউনলোড করুন (PNG)'}
-            </span>
-          </button>
+      {/* Action bar: Download PNG, WhatsApp Invite, Copy Link, Vote, Edit */}
+      <div className="space-y-3 rounded-xl border border-line bg-paper p-4 shadow-paper sm:p-5">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={handleDownload}
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-md bg-emerald px-5 py-2.5 font-bn text-[14px] font-semibold text-paper shadow-paper transition-all hover:bg-emerald-deep disabled:opacity-65 active:scale-[0.98]"
+            >
+              <DownloadIcon size={16} />
+              <span>
+                {downloading ? 'QR পাস তৈরি হচ্ছে...' : 'পাস ডাউনলোড করুন (PNG)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onScrollToVote}
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-md border border-brass/70 bg-brass-soft px-5 py-2.5 font-bn text-[14px] font-semibold text-brass-ink transition-colors hover:border-emerald hover:bg-emerald-soft hover:text-emerald active:scale-[0.98]"
+            >
+              <span>ভোট ও প্রস্তাব দিন</span>
+              <ArrowRightIcon size={16} />
+            </button>
+          </div>
 
           <button
             type="button"
-            onClick={onScrollToVote}
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-md border border-brass/70 bg-brass-soft px-5 py-2.5 font-bn text-[14px] font-semibold text-brass-ink transition-colors hover:border-emerald hover:bg-emerald-soft hover:text-emerald active:scale-[0.98]"
+            onClick={onEdit}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-md border border-line bg-ivory px-4 py-2 font-bn text-[13px] font-semibold text-ink transition-colors hover:border-brass/60 hover:text-emerald active:scale-[0.98]"
           >
-            <span>ভোট ও প্রস্তাব দিন</span>
-            <ArrowRightIcon size={16} />
+            <EditIcon size={15} />
+            <span>তথ্য পরিবর্তন করুন</span>
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onEdit}
-          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-md border border-line bg-ivory px-4 py-2 font-bn text-[13px] font-semibold text-ink transition-colors hover:border-brass/60 hover:text-emerald active:scale-[0.98]"
-        >
-          <EditIcon size={15} />
-          <span>তথ্য পরিবর্তন করুন</span>
-        </button>
+        <div className="flex flex-col gap-2.5 border-t border-line pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <a
+            href={whatsappInviteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-md border border-success/40 bg-emerald-soft px-4 py-2 font-bn text-[13px] font-semibold text-success transition-colors hover:bg-success hover:text-paper active:scale-[0.98]"
+          >
+            <ShareIcon size={15} />
+            <span>ব্যাচের বন্ধুদের আমন্ত্রণ জানান (WhatsApp)</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={handleCopyLink}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-md border border-line bg-paper px-4 py-2 font-bn text-[13px] font-medium text-ink transition-colors hover:border-brass/60 hover:text-emerald active:scale-[0.98]"
+          >
+            {copiedLink ? (
+              <CheckIcon size={15} className="text-success" />
+            ) : (
+              <CopyIcon size={15} />
+            )}
+            <span>{copiedLink ? 'লিংক কপি হয়েছে' : 'লিংক কপি করুন'}</span>
+          </button>
+        </div>
       </div>
 
       {downloadNote ? (

@@ -2,8 +2,11 @@ import { getApp, getApps, initializeApp, type FirebaseOptions } from 'firebase/a
 import { getAnalytics, isSupported, type Analytics } from 'firebase/analytics';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
-  signInAnonymously,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
   type User,
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
@@ -25,10 +28,10 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 let analyticsPromise: Promise<Analytics | null> | null = null;
-let sessionPromise: Promise<StudentSessionResult> | null = null;
 
-export interface StudentSessionResult {
+export interface AuthActionResult {
   user: User | null;
+  redirected?: boolean;
   errorCode: string | null;
   errorMessage: string | null;
 }
@@ -45,53 +48,118 @@ export async function initAnalyticsClient(): Promise<Analytics | null> {
   return analyticsPromise;
 }
 
+function getErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
+    return err.code;
+  }
+  return 'auth/unknown';
+}
+
 function describeAuthError(code: string): string {
   switch (code) {
     case 'auth/operation-not-allowed':
     case 'auth/admin-restricted-operation':
-      return 'নিরাপদ প্রবেশের পদ্ধতি এখনো চালু করা হয়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন অথবা আয়োজকদের সাথে যোগাযোগ করুন।';
+      return 'Google দিয়ে সাইন-ইন পদ্ধতিটি এখনো চালু করা হয়নি। অনুগ্রহ করে আয়োজকদের জানান।';
     case 'auth/unauthorized-domain':
-      return 'এই ডোমেইন থেকে প্রবেশের অনুমতি এখনো সেট করা হয়নি। অনুগ্রহ করে আয়োজকদের জানান।';
+      return 'এই ওয়েবসাইটের ঠিকানাটি এখনো অনুমোদিত তালিকায় যুক্ত করা হয়নি। অনুগ্রহ করে আয়োজকদের জানান।';
     case 'auth/network-request-failed':
       return 'ইন্টারনেট সংযোগে সমস্যা হচ্ছে। অনুগ্রহ করে সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
+    case 'auth/account-exists-with-different-credential':
+      return 'এই ইমেইলে অন্য একটি সাইন-ইন পদ্ধতি যুক্ত আছে। অনুগ্রহ করে Google ছাড়া সংশ্লিষ্ট পদ্ধতিতে চেষ্টা করুন।';
     default:
-      return 'আপনার নিরাপদ পুনর্মিলনী সেশন চালু করা যায়নি। অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।';
+      return 'Google দিয়ে সাইন-ইন সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।';
   }
 }
 
-export async function ensureStudentSession(): Promise<StudentSessionResult> {
-  if (auth.currentUser) {
-    return { user: auth.currentUser, errorCode: null, errorMessage: null };
-  }
+export async function signInWithGoogle(): Promise<AuthActionResult> {
+  try {
+    const credential = await signInWithPopup(auth, googleProvider);
+    return {
+      user: credential.user,
+      redirected: false,
+      errorCode: null,
+      errorMessage: null,
+    };
+  } catch (err: unknown) {
+    const code = getErrorCode(err);
 
-  if (sessionPromise) {
-    return sessionPromise;
-  }
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return {
+          user: null,
+          redirected: true,
+          errorCode: null,
+          errorMessage: null,
+        };
+      } catch (redirectErr: unknown) {
+        const redirectCode = getErrorCode(redirectErr);
+        return {
+          user: null,
+          redirected: false,
+          errorCode: redirectCode,
+          errorMessage: describeAuthError(redirectCode),
+        };
+      }
+    }
 
-  sessionPromise = (async (): Promise<StudentSessionResult> => {
-    try {
-      if (typeof auth.authStateReady === 'function') {
-        await auth.authStateReady();
-      }
-      if (auth.currentUser) {
-        return { user: auth.currentUser, errorCode: null, errorMessage: null };
-      }
-      const credential = await signInAnonymously(auth);
-      return { user: credential.user, errorCode: null, errorMessage: null };
-    } catch (err: unknown) {
-      const maybeCode =
-        typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
-          ? err.code
-          : 'auth/unknown';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       return {
         user: null,
-        errorCode: maybeCode,
-        errorMessage: describeAuthError(maybeCode),
+        redirected: false,
+        errorCode: code,
+        errorMessage: null,
       };
-    } finally {
-      sessionPromise = null;
     }
-  })();
 
-  return sessionPromise;
+    return {
+      user: null,
+      redirected: false,
+      errorCode: code,
+      errorMessage: describeAuthError(code),
+    };
+  }
+}
+
+export async function completeRedirectSignIn(): Promise<AuthActionResult> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (result && result.user) {
+      return {
+        user: result.user,
+        redirected: false,
+        errorCode: null,
+        errorMessage: null,
+      };
+    }
+    return {
+      user: null,
+      redirected: false,
+      errorCode: null,
+      errorMessage: null,
+    };
+  } catch (err: unknown) {
+    const code = getErrorCode(err);
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return {
+        user: null,
+        redirected: false,
+        errorCode: code,
+        errorMessage: null,
+      };
+    }
+    return {
+      user: null,
+      redirected: false,
+      errorCode: code,
+      errorMessage: describeAuthError(code),
+    };
+  }
+}
+
+export async function signOutCurrentUser(): Promise<void> {
+  await signOut(auth);
 }

@@ -9,13 +9,19 @@ rules_version = '2';
 //   - request.auth.token.email_verified == true
 //   - Never derived from Firestore document fields.
 //
-// Note on Authentication:
-//   - Students are signed in anonymously on load via ensureStudentSession().
-//   - No collection allows unauthenticated access.
+// Note on Authentication & Intentional Public Transparency:
+//   - Authenticated users sign in via unified Google Auth (Firebase Auth).
+//   - Explicit user request: non-PII transparency collections (directory,
+//     poll_options, poll_votes, reunion_config) allow public read (if true) so
+//     visitors can view the alumnae roster, live polls, voter roll, and official
+//     decisions without login errors.
+//   - Private PII (registrations/{uid}: phone, email, tshirtSize, full
+//     presentAddress) remains STRICTLY locked to owner or verified admin.
+//   - Zero unauthenticated writes are allowed anywhere.
 //
 // Collection: registrations/{uid}   [PRIVATE PII — owner or admin read only]
 // Document ID: Firebase Auth UID (request.auth.uid)
-// Fields (12 required + 1 optional = 13 allowed, no extras):
+// Fields (12 required + 4 optional = 16 allowed, no extras):
 //   - uid: string (required, immutable, == request.auth.uid)
 //   - fullName: string (required, 2..120 chars)
 //   - nickName: string (optional for legacy docs, 0..50 chars)
@@ -25,25 +31,31 @@ rules_version = '2';
 //   - presentAddress: string (required, 4..300 chars)
 //   - occupation: string (required, 0..120 chars)
 //   - memoryNote: string (required, 0..500 chars)
+//   - photoURL: string (optional, 0..500 chars, '' or https:// URL)
+//   - tshirtSize: string (optional, 0..30 chars)
+//   - culturalInterest: string (optional, 0..80 chars)
 //   - showNamePublicly: bool (required)
 //   - registrationCode: string (required, immutable, BRGM-YYYY-XXXX)
 //   - createdAt: timestamp (required, immutable, == request.time on create)
 //   - updatedAt: timestamp (required, == request.time on create & update)
 //
-// Collection: directory/{uid}       [PUBLIC NON-PII ONLY — NO email/phone/address]
+// Collection: directory/{uid}       [PUBLIC TRANSPARENT ROSTER — NO phone/email/tshirtSize/presentAddress]
 // Document ID: Firebase Auth UID (request.auth.uid)
 // Written atomically with registrations/{uid} via writeBatch in registerStudent().
-// Fields (7 required + 1 optional = 8 allowed, no extras):
+// Fields (7 required + 4 optional = 11 allowed, no extras):
 //   - uid: string (required, immutable, == request.auth.uid)
 //   - displayName: string (required, 2..120 chars; matches fullName or 'প্রাক্তন ছাত্রী' / legacy 'Alumna')
 //   - nickName: string (optional for legacy docs, 0..50 chars; matches registration when public, else '')
 //   - batch: int (required, 2007..2027; matches registrations/{uid}.batch)
+//   - presentArea: string (optional, 0..300 chars; matches registration.presentAddress)
+//   - photoURL: string (optional, 0..500 chars, '' or https:// URL; matches registration when public, else '')
+//   - culturalInterest: string (optional, 0..80 chars; matches registration)
 //   - occupation: string (required, 0..120 chars; matches registration)
 //   - memoryNote: string (required, 0..500 chars; matches registration)
 //   - registrationCode: string (required, immutable, BRGM-YYYY-XXXX)
 //   - createdAt: timestamp (required, immutable, == request.time on create)
 //
-// Collection: poll_options/{optionId}
+// Collection: poll_options/{optionId}   [PUBLIC TRANSPARENT POLLS — read if true]
 // Document ID: Firestore auto-generated ID
 // Fields (13 exact, no extras):
 //   - category: string (required, 'date' | 'fee' | 'spot')
@@ -60,18 +72,23 @@ rules_version = '2';
 //   - status: string (required, 'active' on create, 'active' | 'hidden')
 //   - createdAt: timestamp (required, immutable, == request.time on create)
 //
-// Collection: poll_votes/{voteId}
+// Collection: poll_votes/{voteId}   [PUBLIC TRANSPARENT VOTER ROLL — NO phone/email/presentAddress]
 // Document ID: '${uid}_${category}' (strictly scoped to caller and category)
-// Fields (4 exact, no extras):
+// Fields (4 required + 4 optional = 8 allowed, no extras):
 //   - uid: string (required, immutable, == request.auth.uid)
 //   - category: string (required, immutable, 'date' | 'fee' | 'spot')
 //   - optionId: string (required, 1..128 chars, [a-zA-Z0-9_-]+)
+//   - voterName: string (optional, 0..80 chars)
+//   - voterNickName: string (optional, 0..50 chars)
+//   - voterBatch: int (optional, 2007..2027)
+//   - voterPhotoURL: string (optional, 0..500 chars, '' or https:// URL)
 //   - updatedAt: timestamp (required, == request.time on create & update)
 //
-// Collection: reunion_config/{docId} (only docId == 'settings' is writable)
+// Collection: reunion_config/{docId}   [PUBLIC OFFICIAL DECISIONS — only docId == 'settings' is writable]
 // Fields (updatedAt & updatedBy required; others optional to support merge:true):
 //   - votingOpen: bool (optional, defaults to open when doc/field absent)
 //   - officialDate: string (optional, 0..120 chars)
+//   - officialEventDateIso: string (optional, '' or YYYY-MM-DD format)
 //   - officialFee: string (optional, 0..120 chars)
 //   - officialSpot: string (optional, 0..160 chars)
 //   - announcement: string (optional, 0..600 chars)
@@ -162,10 +179,17 @@ service cloud.firestore {
         );
     }
 
+    // Validates format ONLY (not calendar logic such as Feb 31st).
     function isValidIsoDate(dateStr) {
       return dateStr is string
         && dateStr.size() == 10
         && dateStr.matches("^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$");
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && (url == '' || url.matches("^https://.*"));
     }
 
     function isValidRegistrationCode(code) {
@@ -200,6 +224,9 @@ service cloud.firestore {
         'presentAddress',
         'occupation',
         'memoryNote',
+        'photoURL',
+        'tshirtSize',
+        'culturalInterest',
         'showNamePublicly',
         'registrationCode',
         'createdAt',
@@ -230,6 +257,9 @@ service cloud.firestore {
         && data.presentAddress is string && data.presentAddress.size() >= 4 && data.presentAddress.size() <= 300
         && data.occupation is string && data.occupation.size() <= 120
         && data.memoryNote is string && data.memoryNote.size() <= 500
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('tshirtSize' in data) || (data.tshirtSize is string && data.tshirtSize.size() <= 30))
+        && (!('culturalInterest' in data) || (data.culturalInterest is string && data.culturalInterest.size() <= 80))
         && data.showNamePublicly is bool
         && isValidRegistrationCode(data.registrationCode)
         && data.createdAt is timestamp
@@ -237,11 +267,15 @@ service cloud.firestore {
     }
 
     function isValidDirectoryEntry(data) {
+      // Strictly forbid phone, email, tshirtSize, and presentAddress in public roster.
       let allowed = [
         'uid',
         'displayName',
         'nickName',
         'batch',
+        'presentArea',
+        'photoURL',
+        'culturalInterest',
         'occupation',
         'memoryNote',
         'registrationCode',
@@ -262,6 +296,9 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120
         && (!('nickName' in data) || (data.nickName is string && data.nickName.size() <= 50))
         && isValidBatch(data.batch)
+        && (!('presentArea' in data) || (data.presentArea is string && data.presentArea.size() <= 300))
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('culturalInterest' in data) || (data.culturalInterest is string && data.culturalInterest.size() <= 80))
         && data.occupation is string && data.occupation.size() <= 120
         && data.memoryNote is string && data.memoryNote.size() <= 500
         && isValidRegistrationCode(data.registrationCode)
@@ -278,13 +315,17 @@ service cloud.firestore {
         && reg.batch == dirData.batch
         && reg.occupation == dirData.occupation
         && reg.memoryNote == dirData.memoryNote
+        && (!('presentArea' in dirData) || dirData.presentArea == reg.presentAddress)
+        && (!('culturalInterest' in dirData) || dirData.culturalInterest == (('culturalInterest' in reg) ? reg.culturalInterest : ''))
         && (
           (reg.showNamePublicly == true
             && dirData.displayName == reg.fullName
-            && (!('nickName' in dirData) || dirData.nickName == (('nickName' in reg) ? reg.nickName : '')))
+            && (!('nickName' in dirData) || dirData.nickName == (('nickName' in reg) ? reg.nickName : ''))
+            && (!('photoURL' in dirData) || dirData.photoURL == (('photoURL' in reg) ? reg.photoURL : '')))
           || (reg.showNamePublicly == false
             && dirData.displayName in ['প্রাক্তন ছাত্রী', 'Alumna']
-            && (!('nickName' in dirData) || dirData.nickName == ''))
+            && (!('nickName' in dirData) || dirData.nickName == '')
+            && (!('photoURL' in dirData) || dirData.photoURL == ''))
         );
     }
 
@@ -333,12 +374,27 @@ service cloud.firestore {
     }
 
     function isValidPollVote(data) {
-      let allowed = ['uid', 'category', 'optionId', 'updatedAt'];
+      // Strictly forbid phone, email, and presentAddress in public voter roll.
+      let allowed = [
+        'uid',
+        'category',
+        'optionId',
+        'voterName',
+        'voterNickName',
+        'voterBatch',
+        'voterPhotoURL',
+        'updatedAt'
+      ];
+      let required = ['uid', 'category', 'optionId', 'updatedAt'];
       return data.keys().hasOnly(allowed)
-        && data.keys().hasAll(allowed)
+        && data.keys().hasAll(required)
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && isValidPollCategory(data.category)
         && isValidOptionId(data.optionId)
+        && (!('voterName' in data) || (data.voterName is string && data.voterName.size() <= 80))
+        && (!('voterNickName' in data) || (data.voterNickName is string && data.voterNickName.size() <= 50))
+        && (!('voterBatch' in data) || isValidBatch(data.voterBatch))
+        && (!('voterPhotoURL' in data) || isValidPhotoUrl(data.voterPhotoURL))
         && data.updatedAt is timestamp;
     }
 
@@ -346,6 +402,7 @@ service cloud.firestore {
       let allowed = [
         'votingOpen',
         'officialDate',
+        'officialEventDateIso',
         'officialFee',
         'officialSpot',
         'announcement',
@@ -356,6 +413,7 @@ service cloud.firestore {
         && data.keys().hasAll(['updatedAt', 'updatedBy'])
         && (!('votingOpen' in data) || data.votingOpen is bool)
         && (!('officialDate' in data) || (data.officialDate is string && data.officialDate.size() <= 120))
+        && (!('officialEventDateIso' in data) || (data.officialEventDateIso is string && (data.officialEventDateIso == '' || isValidIsoDate(data.officialEventDateIso))))
         && (!('officialFee' in data) || (data.officialFee is string && data.officialFee.size() <= 120))
         && (!('officialSpot' in data) || (data.officialSpot is string && data.officialSpot.size() <= 160))
         && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 600))
@@ -452,9 +510,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Public Non-PII Alumnae Directory (NO email, phone, or presentAddress)
+    // 2. Public Transparent Alumnae Roster (NO phone, email, tshirtSize, or presentAddress)
     match /directory/{uid} {
-      allow read: if isAuthenticated();
+      allow read: if true;
 
       allow create: if isOwner(uid)
         && uidUnchanged()
@@ -472,10 +530,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Reunion Poll Options (non-PII; read open to authenticated sessions
-    //    to support both active feed, duplicate check by category, and admin view)
+    // 3. Public Transparent Poll Options (non-PII; supports public feed,
+    //    category duplicate check, and admin view)
     match /poll_options/{optionId} {
-      allow read: if isAuthenticated();
+      allow read: if true;
 
       allow create: if isAuthenticated()
         && (isAdmin() || (isRegisteredStudent() && reunionVotingOpen()))
@@ -491,17 +549,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 4. Individual Votes (one doc per student per category: '${uid}_${category}')
+    // 4. Public Transparent Voter Roll (NO phone, email, or presentAddress;
+    //    one doc per student per category: '${uid}_${category}')
     match /poll_votes/{voteId} {
-      // Allows own missing-doc tx.get via voteId check, own where('uid', '==', uid)
-      // list query via resource.data.uid check, and admin full access.
-      allow read: if isAuthenticated() && (
-        voteId == request.auth.uid + '_date'
-        || voteId == request.auth.uid + '_fee'
-        || voteId == request.auth.uid + '_spot'
-        || (resource != null && resource.data.uid == request.auth.uid)
-        || isAdmin()
-      );
+      allow read: if true;
 
       allow create: if isAuthenticated()
         && isRegisteredStudent()
@@ -538,9 +589,9 @@ service cloud.firestore {
         && isValidVoteOptionDecrement(resource.data.optionId);
     }
 
-    // 5. Reunion Official Configuration (single doc: reunion_config/settings)
+    // 5. Public Official Decisions & Countdown (single doc: reunion_config/settings)
     match /reunion_config/{docId} {
-      allow read: if isAuthenticated();
+      allow read: if true;
 
       allow create, update: if docId == 'settings'
         && isAdmin()

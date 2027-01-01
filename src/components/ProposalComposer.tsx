@@ -16,6 +16,7 @@ import {
   formatEventDate,
   normalizeOptionKey,
   toBengaliDigits,
+  type CastVoteVoterMeta,
   type PollCategory,
   type PollOption,
   type StudentRegistration,
@@ -24,7 +25,9 @@ import {
 export interface ProposalComposerProps {
   category: PollCategory;
   uid: string | null;
+  hasAuthUser?: boolean;
   studentRegistration: StudentRegistration | null;
+  voterMeta?: CastVoteVoterMeta;
   existingOptions: PollOption[];
   existingVoteOptionId: string | null;
   votingOpen: boolean;
@@ -32,7 +35,7 @@ export interface ProposalComposerProps {
   onExpandedChange: (expanded: boolean) => void;
   onScrollToRegister: () => void;
   onVoteExisting: (optionId: string) => Promise<boolean>;
-  onEnsureSession?: () => Promise<string | null>;
+  onSignInGoogle?: () => Promise<void>;
 }
 
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
@@ -157,7 +160,9 @@ function isSafeEnter(e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): 
 export function ProposalComposer({
   category,
   uid,
+  hasAuthUser = false,
   studentRegistration,
+  voterMeta,
   existingOptions,
   existingVoteOptionId,
   votingOpen,
@@ -165,7 +170,7 @@ export function ProposalComposer({
   onExpandedChange,
   onScrollToRegister,
   onVoteExisting,
-  onEnsureSession,
+  onSignInGoogle,
 }: ProposalComposerProps) {
   const [eventDate, setEventDate] = useState('');
   const [dateNote, setDateNote] = useState('');
@@ -334,12 +339,12 @@ export function ProposalComposer({
 
     setSubmitting(true);
     try {
-      let activeUid = uid;
-      if (!activeUid && onEnsureSession) {
-        activeUid = await onEnsureSession();
-      }
+      const activeUid = uid;
       if (!activeUid) {
-        setFormError('আপনার নিরাপদ সেশন যাচাই করা যায়নি। অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।');
+        if (onSignInGoogle) {
+          await onSignInGoogle();
+        }
+        setFormError('নতুন অপশন প্রস্তাব করতে অনুগ্রহ করে আগে Google দিয়ে লগইন করুন।');
         return;
       }
 
@@ -359,6 +364,7 @@ export function ProposalComposer({
         },
         existingVoteOptionId,
         autoVote,
+        voterMeta,
       );
 
       resetCategoryFields();
@@ -416,7 +422,15 @@ export function ProposalComposer({
 
           <button
             type="button"
-            onClick={canInteract ? handleOpenToggle : isRegistered ? undefined : onScrollToRegister}
+            onClick={
+              canInteract
+                ? handleOpenToggle
+                : isRegistered
+                  ? undefined
+                  : !hasAuthUser && onSignInGoogle
+                    ? () => void onSignInGoogle()
+                    : onScrollToRegister
+            }
             disabled={isRegistered && !votingOpen}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald bg-paper px-4 py-2.5 text-sm font-semibold text-emerald transition-all duration-200 hover:bg-emerald hover:text-paper active:scale-[0.98] disabled:cursor-not-allowed disabled:border-line disabled:bg-linen disabled:text-muted"
           >
@@ -424,9 +438,11 @@ export function ProposalComposer({
             <span>
               {!votingOpen
                 ? 'প্রস্তাব গ্রহণ বন্ধ'
-                : !isRegistered
-                  ? 'প্রস্তাব দিতে নিবন্ধন করুন'
-                  : 'নতুন অপশন যোগ করুন'}
+                : !hasAuthUser && !isRegistered
+                  ? 'Google দিয়ে লগইন করুন'
+                  : !isRegistered
+                    ? 'প্রস্তাব দিতে নিবন্ধন করুন'
+                    : 'নতুন অপশন যোগ করুন'}
             </span>
           </button>
         </div>

@@ -6,6 +6,16 @@ export const BATCH_YEARS: readonly number[] = [
   2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027,
 ];
 
+export const TSHIRT_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'প্রয়োজন নেই'] as const;
+
+export const CULTURAL_INTERESTS = [
+  'হামদ ও নাত',
+  'কবিতা আবৃত্তি',
+  'স্মৃতিচারণ',
+  'কুইজ ও খেলা',
+  'দর্শক হিসেবে থাকব',
+] as const;
+
 export type PollCategory = 'date' | 'fee' | 'spot';
 
 export const POLL_CATEGORIES: readonly PollCategory[] = ['date', 'fee', 'spot'];
@@ -30,6 +40,9 @@ export interface StudentRegistration {
   presentAddress: string;
   occupation: string;
   memoryNote: string;
+  photoURL: string;
+  tshirtSize: string;
+  culturalInterest: string;
   showNamePublicly: boolean;
   registrationCode: string;
   createdAt: FirestoreDate;
@@ -41,6 +54,9 @@ export interface PublicDirectoryEntry {
   displayName: string;
   nickName: string;
   batch: number;
+  presentArea: string;
+  photoURL: string;
+  culturalInterest: string;
   occupation: string;
   memoryNote: string;
   registrationCode: string;
@@ -68,12 +84,24 @@ export interface PollVote {
   uid: string;
   category: PollCategory;
   optionId: string;
+  voterName: string;
+  voterNickName: string;
+  voterBatch: number;
+  voterPhotoURL: string;
   updatedAt: FirestoreDate;
+}
+
+export interface CastVoteVoterMeta {
+  voterName: string;
+  voterNickName: string;
+  voterBatch: number;
+  voterPhotoURL: string;
 }
 
 export interface ReunionSettings {
   votingOpen: boolean;
   officialDate: string;
+  officialEventDateIso: string;
   officialFee: string;
   officialSpot: string;
   announcement: string;
@@ -84,6 +112,7 @@ export interface ReunionSettings {
 export const DEFAULT_REUNION_SETTINGS: ReunionSettings = {
   votingOpen: true,
   officialDate: '',
+  officialEventDateIso: '',
   officialFee: '',
   officialSpot: '',
   announcement: '',
@@ -100,6 +129,9 @@ export interface RegistrationPayload {
   presentAddress: string;
   occupation: string;
   memoryNote: string;
+  photoURL: string;
+  tshirtSize: string;
+  culturalInterest: string;
   showNamePublicly: boolean;
 }
 
@@ -137,6 +169,26 @@ export function toBengaliDigits(value: string | number): string {
     }
   }
   return out;
+}
+
+export function sanitizeHttpsUrl(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 500) {
+    return '';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return '';
+    }
+    const href = parsed.toString();
+    return href.length <= 500 ? href : '';
+  } catch {
+    return '';
+  }
 }
 
 export async function isAuthorizedAdminEmail(

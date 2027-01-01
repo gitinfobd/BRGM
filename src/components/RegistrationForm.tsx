@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
 import {
   CheckIcon,
   HomeIcon,
@@ -10,25 +9,30 @@ import {
   PhoneIcon,
   ShieldIcon,
 } from '@/components/Icons';
-import { auth, googleProvider } from '@/lib/firebase';
+import type { PortalAuthUser } from '@/components/Header';
 import { formatFirebaseError } from '@/lib/firestore';
 import {
   BATCH_YEARS,
+  CULTURAL_INTERESTS,
   isValidEmail,
   isValidPhone,
   normalizeBdPhone,
+  sanitizeHttpsUrl,
   toBengaliDigits,
+  TSHIRT_SIZES,
   type RegistrationPayload,
   type StudentRegistration,
 } from '@/types/reunion';
 
 interface RegistrationFormProps {
+  authUser: PortalAuthUser | null;
+  authLoading?: boolean;
+  authError?: string | null;
   existing?: StudentRegistration | null;
-  sessionReady: boolean;
   backendNotice?: string | null;
+  onSignInGoogle: () => Promise<void>;
   onSubmit: (payload: RegistrationPayload) => Promise<void>;
   onCancelEdit?: () => void;
-  onGoogleSynced?: (email: string | null) => void;
 }
 
 interface FieldErrors {
@@ -42,23 +46,58 @@ interface FieldErrors {
   memoryNote?: string;
 }
 
+function GoogleGMark() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      className="shrink-0"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29A7.19 7.19 0 0 1 4.9 12c0-.8.14-1.57.37-2.29V6.62H1.29A11.98 11.98 0 0 0 0 12c0 1.92.46 3.74 1.29 5.38l3.98-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"
+      />
+    </svg>
+  );
+}
+
 export default function RegistrationForm({
+  authUser,
+  authLoading = false,
+  authError = null,
   existing = null,
-  sessionReady,
   backendNotice = null,
+  onSignInGoogle,
   onSubmit,
   onCancelEdit,
-  onGoogleSynced,
 }: RegistrationFormProps) {
   const isEditing = Boolean(existing);
 
-  const [fullName, setFullName] = useState(existing?.fullName ?? '');
+  const [fullName, setFullName] = useState(
+    existing?.fullName ?? authUser?.displayName ?? '',
+  );
   const [nickName, setNickName] = useState(existing?.nickName ?? '');
   const [batch, setBatch] = useState<number | ''>(existing?.batch ?? '');
-  const [email, setEmail] = useState(existing?.email ?? '');
+  const [email, setEmail] = useState(existing?.email ?? authUser?.email ?? '');
   const [phone, setPhone] = useState(existing?.phone ? normalizeBdPhone(existing.phone) : '');
   const [presentAddress, setPresentAddress] = useState(existing?.presentAddress ?? '');
   const [occupation, setOccupation] = useState(existing?.occupation ?? '');
+  const [tshirtSize, setTshirtSize] = useState(existing?.tshirtSize ?? '');
+  const [culturalInterest, setCulturalInterest] = useState(existing?.culturalInterest ?? '');
   const [memoryNote, setMemoryNote] = useState(existing?.memoryNote ?? '');
   const [showNamePublicly, setShowNamePublicly] = useState(existing?.showNamePublicly ?? true);
 
@@ -66,17 +105,102 @@ export default function RegistrationForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const [syncingGoogle, setSyncingGoogle] = useState(false);
-  const [googleStatus, setGoogleStatus] = useState<string | null>(null);
-  const [googleError, setGoogleError] = useState<string | null>(null);
+  // Inviting 1-Click Google Sign-In Gate when not signed in
+  if (!authUser) {
+    return (
+      <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-card">
+        <div className="border-b border-line bg-linen/55 px-5 py-6 sm:px-8 sm:py-7">
+          <p className="font-bn text-[12px] font-semibold tracking-[0.06em] text-brass-ink">
+            নিরাপদ ও যাচাইকৃত নিবন্ধন
+          </p>
+          <h2 className="mt-1 font-bn-display text-[28px] sm:text-[34px] font-bold leading-[1.15] text-emerald">
+            Google দিয়ে এক ক্লিকে প্রবেশ করুন
+          </h2>
+          <p className="mt-2 max-w-2xl font-bn text-[15px] leading-[1.7] text-muted">
+            নিবন্ধন ও ভোটিং সম্পূর্ণ স্বচ্ছ ও ভুয়া-ভোটমুক্ত রাখতে Google অ্যাকাউন্ট দিয়ে লগইন
+            করুন। লগইন করার পর মাত্র ১ মিনিটে ফর্ম পূরণ করে আপনার QR স্মারক পাস সংগ্রহ করতে
+            পারবেন।
+          </p>
+        </div>
 
+        <div className="px-5 py-7 sm:px-8 sm:py-9">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            {[
+              {
+                title: 'ভেরিফায়েড ইমেইল অটো-ফিল',
+                desc: 'ইমেইল টাইপ করার ঝামেলা নেই, আপনার Google ইমেইল স্বয়ংক্রিয়ভাবে যুক্ত হবে।',
+              },
+              {
+                title: 'যেকোনো ডিভাইসে আপনার QR পাস',
+                desc: 'ফোন বদলালেও লগইন করলেই আপনার নিবন্ধন ও ডাউনলোডযোগ্য QR পাস ফিরে পাবেন।',
+              },
+              {
+                title: 'ভুয়া ভোট ও ডুপ্লিকেট প্রতিরোধ',
+                desc: 'প্রতিটি যাচাইকৃত ছাত্রী কেবল একবারই নিবন্ধন ও প্রতিটি বিভাগে একটি ভোট দিতে পারবেন।',
+              },
+              {
+                title: 'স্বয়ংক্রিয় ছাত্রী / অ্যাডমিন শনাক্তকরণ',
+                desc: 'কমিটির অনুমোদিত অ্যাকাউন্ট লগইন করলেই স্বয়ংক্রিয়ভাবে অ্যাডমিন প্যানেল চালু হবে।',
+              },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="flex items-start gap-2.5 rounded-lg border border-line bg-ivory/65 p-3.5"
+              >
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-soft text-success">
+                  <CheckIcon size={13} />
+                </span>
+                <div>
+                  <p className="font-bn text-[14px] font-semibold text-emerald">{item.title}</p>
+                  <p className="mt-0.5 font-bn text-[12px] leading-[1.55] text-muted">
+                    {item.desc}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {authError ? (
+            <div
+              role="alert"
+              className="mt-5 rounded-lg border border-danger/35 bg-danger/5 px-4 py-3 font-bn text-[13px] font-medium text-danger"
+            >
+              {authError}
+            </div>
+          ) : null}
+
+          <div className="mt-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <button
+              type="button"
+              disabled={authLoading}
+              onClick={() => void onSignInGoogle()}
+              className="inline-flex min-h-[50px] w-full items-center justify-center gap-3 rounded-md border border-emerald bg-emerald px-6 py-3 font-bn text-[15px] font-semibold text-paper shadow-paper transition-all hover:bg-emerald-deep disabled:opacity-65 active:scale-[0.98] sm:w-auto"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-paper">
+                <GoogleGMark />
+              </span>
+              <span>
+                {authLoading ? 'Google সাইন-ইন খোলা হচ্ছে...' : 'Google দিয়ে লগইন ও নিবন্ধন করুন'}
+              </span>
+            </button>
+            <p className="inline-flex items-center gap-1.5 font-bn text-[12px] text-muted">
+              <LockIcon size={14} className="shrink-0 text-success" />
+              <span>আপনার মোবাইল নম্বর ও ইমেইল সম্পূর্ণ গোপন থাকবে।</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const verifiedEmail = (authUser.email ?? '').trim();
   const phoneIsValid = isValidPhone(phone);
 
   const validate = (): FieldErrors => {
     const next: FieldErrors = {};
     const trimmedName = fullName.trim();
     const trimmedNick = nickName.trim();
-    const trimmedEmail = email.trim();
+    const trimmedEmail = (verifiedEmail || email).trim();
     const cleanPhone = normalizeBdPhone(phone);
     const trimmedAddress = presentAddress.trim();
     const trimmedOccupation = occupation.trim();
@@ -177,11 +301,14 @@ export default function RegistrationForm({
         fullName: fullName.trim(),
         nickName: nickName.trim().slice(0, 50),
         batch,
-        email: email.trim().toLowerCase(),
+        email: (verifiedEmail || email).trim().toLowerCase(),
         phone: normalizeBdPhone(phone),
         presentAddress: presentAddress.trim(),
         occupation: occupation.trim().slice(0, 100),
         memoryNote: memoryNote.trim().slice(0, 280),
+        photoURL: sanitizeHttpsUrl(authUser.photoURL ?? existing?.photoURL),
+        tshirtSize,
+        culturalInterest,
         showNamePublicly,
       });
     } catch (err: unknown) {
@@ -189,36 +316,6 @@ export default function RegistrationForm({
       setSubmitError(info.message);
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleGoogleSync = async () => {
-    if (syncingGoogle) {
-      return;
-    }
-    setGoogleError(null);
-    setGoogleStatus(null);
-    setSyncingGoogle(true);
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const userEmail = result.user.email ?? null;
-      if (userEmail && email.trim().length === 0) {
-        setEmail(userEmail);
-      }
-      if (result.user.displayName && fullName.trim().length === 0) {
-        setFullName(result.user.displayName);
-      }
-      setGoogleStatus(
-        userEmail
-          ? `${userEmail} অ্যাকাউন্টের সাথে যুক্ত হয়েছে। আগে নিবন্ধন করা থাকলে আপনার পাস স্বয়ংক্রিয়ভাবে চলে আসবে।`
-          : 'Google অ্যাকাউন্ট সফলভাবে সিঙ্ক হয়েছে।',
-      );
-      onGoogleSynced?.(userEmail);
-    } catch (err: unknown) {
-      const info = formatFirebaseError(err);
-      setGoogleError(info.message);
-    } finally {
-      setSyncingGoogle(false);
     }
   };
 
@@ -231,7 +328,6 @@ export default function RegistrationForm({
 
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-paper shadow-card">
-      {/* Archival sheet header */}
       <div className="border-b border-line bg-linen/55 px-5 py-5 sm:px-8 sm:py-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -242,7 +338,7 @@ export default function RegistrationForm({
               {isEditing ? 'আপনার নিবন্ধন তথ্য পরিবর্তন করুন' : 'ছাত্রী রেজিস্ট্রেশন ফর্ম'}
             </h2>
             <p className="mt-1.5 font-bn text-[15px] leading-[1.6] text-muted">
-              ১ মিনিটে নিবন্ধন করে সংগ্রহ করুন ডিজিটাল পাস ও দিন আপনার মূল্যবান ভোট।
+              ফর্মটি পূরণ করে সাথে সাথে সংগ্রহ করুন আপনার স্ক্যানযোগ্য QR পাস।
             </p>
           </div>
           {isEditing && onCancelEdit ? (
@@ -256,12 +352,11 @@ export default function RegistrationForm({
           ) : null}
         </div>
 
-        {/* Private-by-design assurance bar */}
         <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-emerald/20 bg-emerald-soft/75 px-3.5 py-2.5 font-bn text-[13px] leading-[1.55] text-emerald">
           <LockIcon size={15} className="mt-0.5 shrink-0 text-emerald" />
           <p>
-            <strong>গোপনীয়তার নিশ্চয়তা:</strong> আপনার ইমেইল, মোবাইল নম্বর ও বর্তমান ঠিকানা
-            কখনোই পাবলিকলি দেখানো হয় না — শুধুমাত্র আপনি ও পুনর্মিলনী কমিটি দেখতে পারবেন।
+            <strong>স্বচ্ছতা ও গোপনীয়তা:</strong> আপনার ব্যাচ, নাম, এলাকা ও ভোট সবার জন্য
+            দৃশ্যমান — তবে মোবাইল নম্বর, ইমেইল ও উপহারের সাইজ কখনোই পাবলিকলি দেখানো হয় না।
           </p>
         </div>
       </div>
@@ -272,7 +367,7 @@ export default function RegistrationForm({
         onKeyDown={handleFormKeyDown}
         className="space-y-6 px-5 py-6 sm:px-8 sm:py-8"
       >
-        {/* Row 1: Separate Full Name & Nickname boxes */}
+        {/* Row 1: Full Name & Nickname */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label
@@ -344,7 +439,7 @@ export default function RegistrationForm({
               }`}
             />
             <p id="reg-nick-name-hint" className="mt-1.5 font-bn text-[12px] text-muted">
-              ব্যাচ ওয়াল ও পাস কার্ডে দেখানো হবে
+              ব্যাচ ওয়াল ও QR পাস কার্ডে দেখানো হবে
             </p>
             {errors.nickName ? (
               <p
@@ -357,7 +452,7 @@ export default function RegistrationForm({
           </div>
         </div>
 
-        {/* Row 2: ULTRA-EASY 1-Tap 21-Year Dakhil Batch Grid (NO dropdown, NO era tabs) */}
+        {/* Row 2: 1-Tap 21-Year Dakhil Batch Grid */}
         <div className="rounded-lg border border-line bg-ivory/65 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span
@@ -430,18 +525,26 @@ export default function RegistrationForm({
           ) : null}
         </div>
 
-        {/* Row 3: Email + Strict 11-digit Phone */}
+        {/* Row 3: Verified Email + Strict 11-digit Phone */}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div>
-            <label
-              htmlFor="reg-email"
-              className="block font-bn text-[14px] font-semibold text-ink"
-            >
-              ইমেইল ঠিকানা{' '}
-              <span className="text-danger" aria-hidden="true">
-                *
-              </span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="reg-email"
+                className="block font-bn text-[14px] font-semibold text-ink"
+              >
+                ইমেইল ঠিকানা{' '}
+                <span className="text-danger" aria-hidden="true">
+                  *
+                </span>
+              </label>
+              {verifiedEmail ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-soft px-2 py-0.5 font-bn text-[11px] font-semibold text-success">
+                  <ShieldIcon size={12} />
+                  <span>Google ভেরিফায়েড ✓</span>
+                </span>
+              ) : null}
+            </div>
             <div className="relative mt-1.5">
               <MailIcon
                 size={16}
@@ -452,9 +555,10 @@ export default function RegistrationForm({
                 name="email"
                 type="email"
                 required
+                readOnly={Boolean(verifiedEmail)}
                 autoComplete="email"
                 maxLength={254}
-                value={email}
+                value={verifiedEmail || email}
                 onChange={(event) => {
                   setEmail(event.target.value);
                   if (errors.email) {
@@ -463,16 +567,19 @@ export default function RegistrationForm({
                 }}
                 placeholder="name@example.com"
                 aria-invalid={Boolean(errors.email)}
-                aria-describedby={errors.email ? 'reg-email-error' : undefined}
-                className={`block min-h-[46px] w-full rounded-md border bg-ivory/60 py-2.5 pl-10 pr-3.5 font-sans text-[15px] text-ink placeholder:text-muted/65 transition-colors focus:border-emerald focus:bg-paper ${
-                  errors.email ? 'border-danger' : 'border-line'
-                }`}
+                aria-describedby={errors.email ? 'reg-email-error' : 'reg-email-hint'}
+                className={`block min-h-[46px] w-full rounded-md border py-2.5 pl-10 pr-3.5 font-sans text-[15px] text-ink placeholder:text-muted/65 transition-colors focus:border-emerald ${
+                  verifiedEmail ? 'bg-linen/65 cursor-default' : 'bg-ivory/60 focus:bg-paper'
+                } ${errors.email ? 'border-danger' : 'border-line'}`}
               />
             </div>
+            <p id="reg-email-hint" className="mt-1.5 font-bn text-[12px] text-muted">
+              সম্পূর্ণ গোপন — শুধুমাত্র আপনি ও কমিটি দেখতে পারবেন।
+            </p>
             {errors.email ? (
               <p
                 id="reg-email-error"
-                className="mt-1.5 font-bn text-[12px] font-medium text-danger"
+                className="mt-1 font-bn text-[12px] font-medium text-danger"
               >
                 {errors.email}
               </p>
@@ -541,7 +648,57 @@ export default function RegistrationForm({
           </div>
         </div>
 
-        {/* Row 4: Occupation */}
+        {/* Row 4: Present Address (area shown on wall; phone/email private) */}
+        <div>
+          <label
+            htmlFor="reg-address"
+            className="block font-bn text-[14px] font-semibold text-ink"
+          >
+            বর্তমান ঠিকানা{' '}
+            <span className="text-danger" aria-hidden="true">
+              *
+            </span>
+          </label>
+          <div className="relative mt-1.5">
+            <HomeIcon
+              size={16}
+              className="pointer-events-none absolute left-3.5 top-3.5 text-muted"
+            />
+            <textarea
+              id="reg-address"
+              name="presentAddress"
+              required
+              rows={2}
+              maxLength={300}
+              value={presentAddress}
+              onChange={(event) => {
+                setPresentAddress(event.target.value);
+                if (errors.presentAddress) {
+                  setErrors((prev) => ({ ...prev, presentAddress: undefined }));
+                }
+              }}
+              placeholder="যেমন: মিরপুর, ঢাকা / রংপুর সদর (বাড়ির পূর্ণ ঠিকানা প্রয়োজন নেই)"
+              aria-invalid={Boolean(errors.presentAddress)}
+              aria-describedby={errors.presentAddress ? 'reg-address-error' : 'reg-address-hint'}
+              className={`block w-full rounded-md border bg-ivory/60 py-2.5 pl-10 pr-3.5 font-bn text-[15px] leading-[1.6] text-ink placeholder:text-muted/65 transition-colors focus:border-emerald focus:bg-paper ${
+                errors.presentAddress ? 'border-danger' : 'border-line'
+              }`}
+            />
+          </div>
+          <p id="reg-address-hint" className="mt-1.5 font-bn text-[12px] text-muted">
+            বর্তমান এলাকা ব্যাচ ওয়ালে দেখানো হবে; মোবাইল নম্বর ও ইমেইল সম্পূর্ণ গোপন থাকবে।
+          </p>
+          {errors.presentAddress ? (
+            <p
+              id="reg-address-error"
+              className="mt-1 font-bn text-[12px] font-medium text-danger"
+            >
+              {errors.presentAddress}
+            </p>
+          ) : null}
+        </div>
+
+        {/* Row 5: Occupation */}
         <div>
           <label
             htmlFor="reg-occupation"
@@ -579,54 +736,80 @@ export default function RegistrationForm({
           ) : null}
         </div>
 
-        {/* Row 5: Present Address (required) */}
-        <div>
-          <label
-            htmlFor="reg-address"
-            className="block font-bn text-[14px] font-semibold text-ink"
-          >
-            বর্তমান ঠিকানা{' '}
-            <span className="text-danger" aria-hidden="true">
-              *
-            </span>
-          </label>
-          <div className="relative mt-1.5">
-            <HomeIcon
-              size={16}
-              className="pointer-events-none absolute left-3.5 top-3.5 text-muted"
-            />
-            <textarea
-              id="reg-address"
-              name="presentAddress"
-              required
-              rows={2}
-              maxLength={300}
-              value={presentAddress}
-              onChange={(event) => {
-                setPresentAddress(event.target.value);
-                if (errors.presentAddress) {
-                  setErrors((prev) => ({ ...prev, presentAddress: undefined }));
-                }
-              }}
-              placeholder="এলাকা / থানা, জেলা, শহর (সম্পূর্ণ গোপন থাকবে)"
-              aria-invalid={Boolean(errors.presentAddress)}
-              aria-describedby={errors.presentAddress ? 'reg-address-error' : undefined}
-              className={`block w-full rounded-md border bg-ivory/60 py-2.5 pl-10 pr-3.5 font-bn text-[15px] leading-[1.6] text-ink placeholder:text-muted/65 transition-colors focus:border-emerald focus:bg-paper ${
-                errors.presentAddress ? 'border-danger' : 'border-line'
-              }`}
-            />
-          </div>
-          {errors.presentAddress ? (
-            <p
-              id="reg-address-error"
-              className="mt-1.5 font-bn text-[12px] font-medium text-danger"
-            >
-              {errors.presentAddress}
+        {/* Row 6: Optional Souvenir / T-Shirt Size + Cultural Interest pills */}
+        <div className="grid grid-cols-1 gap-5 rounded-lg border border-line bg-ivory/55 p-4 sm:grid-cols-2 sm:p-5">
+          <div>
+            <p className="font-bn text-[14px] font-semibold text-ink">
+              উপহার / টি-শার্ট সাইজ{' '}
+              <span className="text-[12px] font-normal text-muted">(ঐচ্ছিক)</span>
             </p>
-          ) : null}
+            <p className="mt-0.5 font-bn text-[11px] text-muted">
+              সম্পূর্ণ গোপন — শুধুমাত্র কমিটি উপহারের হিসাবের জন্য দেখতে পাবে।
+            </p>
+            <div
+              role="group"
+              aria-label="উপহার বা টি-শার্ট সাইজ নির্বাচন করুন"
+              className="mt-2.5 flex flex-wrap gap-2"
+            >
+              {TSHIRT_SIZES.map((size) => {
+                const selected = tshirtSize === size;
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setTshirtSize((prev) => (prev === size ? '' : size))}
+                    className={`min-h-[38px] rounded-md border px-3 py-1.5 font-bn text-[13px] font-semibold transition-all active:scale-[0.96] ${
+                      selected
+                        ? 'border-emerald bg-emerald text-paper shadow-paper'
+                        : 'border-line bg-paper text-ink hover:border-brass/70 hover:bg-brass-soft/60'
+                    }`}
+                  >
+                    {size}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="font-bn text-[14px] font-semibold text-ink">
+              সাংস্কৃতিক পর্বে আগ্রহ{' '}
+              <span className="text-[12px] font-normal text-muted">(ঐচ্ছিক)</span>
+            </p>
+            <p className="mt-0.5 font-bn text-[11px] text-muted">
+              কোন পর্বে অংশ নিতে চান নির্বাচন করতে পারেন।
+            </p>
+            <div
+              role="group"
+              aria-label="সাংস্কৃতিক পর্বে আগ্রহ নির্বাচন করুন"
+              className="mt-2.5 flex flex-wrap gap-2"
+            >
+              {CULTURAL_INTERESTS.map((interest) => {
+                const selected = culturalInterest === interest;
+                return (
+                  <button
+                    key={interest}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() =>
+                      setCulturalInterest((prev) => (prev === interest ? '' : interest))
+                    }
+                    className={`min-h-[38px] rounded-md border px-3 py-1.5 font-bn text-[13px] font-medium transition-all active:scale-[0.96] ${
+                      selected
+                        ? 'border-emerald bg-emerald text-paper shadow-paper'
+                        : 'border-line bg-paper text-ink hover:border-brass/70 hover:bg-brass-soft/60'
+                    }`}
+                  >
+                    {interest}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
-        {/* Row 6: Short Memory / Salam (optional, 280 chars) */}
+        {/* Row 7: Short Memory / Salam */}
         <div>
           <div className="flex items-baseline justify-between gap-2">
             <label
@@ -690,9 +873,9 @@ export default function RegistrationForm({
               পাবলিক ব্যাচ ওয়ালে আমার নাম ও ডাকনাম দেখান
             </strong>
             <span className="mt-0.5 block text-[12px] text-muted">
-              টিক চিহ্ন তুলে দিলে ব্যাচ ওয়ালে ডাকনাম ছাড়াই কেবল{' '}
-              <em>&ldquo;প্রাক্তন ছাত্রী&rdquo;</em> দেখানো হবে। আপনার ইমেইল, মোবাইল নম্বর ও
-              বর্তমান ঠিকানা <strong>সর্বদা সম্পূর্ণ গোপন</strong> থাকবে।
+              টিক চিহ্ন তুলে দিলে ব্যাচ ওয়ালে ডাকনাম ও ছবি ছাড়াই কেবল{' '}
+              <em>&ldquo;প্রাক্তন ছাত্রী&rdquo;</em> দেখানো হবে। মোবাইল নম্বর ও ইমেইল{' '}
+              <strong>সর্বদা সম্পূর্ণ গোপন</strong> থাকবে।
             </span>
           </span>
         </label>
@@ -706,7 +889,7 @@ export default function RegistrationForm({
           </div>
         ) : null}
 
-        {backendNotice && !sessionReady && !submitError ? (
+        {backendNotice && !submitError ? (
           <div
             role="status"
             className="rounded-lg border border-warning/35 bg-brass-soft px-4 py-3 font-bn text-[13px] leading-[1.55] text-ink"
@@ -715,7 +898,7 @@ export default function RegistrationForm({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-4 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="border-t border-line pt-5">
           <button
             type="submit"
             disabled={submitting}
@@ -726,40 +909,13 @@ export default function RegistrationForm({
               {submitting
                 ? isEditing
                   ? 'তথ্য সংরক্ষণ হচ্ছে...'
-                  : 'আপনার পাস তৈরি হচ্ছে...'
+                  : 'আপনার QR পাস তৈরি হচ্ছে...'
                 : isEditing
                   ? 'তথ্য আপডেট করুন'
-                  : 'নিবন্ধন সম্পন্ন করুন ও পাস নিন'}
+                  : 'নিবন্ধন সম্পন্ন করুন ও QR পাস নিন'}
             </span>
           </button>
-
-          <div className="text-left sm:text-right">
-            <button
-              type="button"
-              disabled={syncingGoogle}
-              onClick={handleGoogleSync}
-              className="inline-flex items-center gap-1.5 font-bn text-[13px] font-semibold text-brass-ink underline underline-offset-4 transition-colors hover:text-emerald disabled:opacity-60"
-            >
-              <ShieldIcon size={14} />
-              <span>
-                {syncingGoogle
-                  ? 'Google সাইন-ইন খোলা হচ্ছে...'
-                  : 'অন্য ডিভাইসে আগে নিবন্ধন করেছেন? Google দিয়ে সিঙ্ক করুন'}
-              </span>
-            </button>
-          </div>
         </div>
-
-        {googleStatus ? (
-          <p role="status" className="font-bn text-[13px] font-medium text-success">
-            {googleStatus}
-          </p>
-        ) : null}
-        {googleError ? (
-          <p role="alert" className="font-bn text-[13px] font-medium text-danger">
-            {googleError}
-          </p>
-        ) : null}
       </form>
     </div>
   );
