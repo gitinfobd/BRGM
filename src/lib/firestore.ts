@@ -770,7 +770,7 @@ const STARTER_OPTIONS: readonly StarterOptionSeed[] = [
   {
     category: 'date',
     title: 'শুক্রবার, ২৯ জানুয়ারি ২০২৭',
-    subtitle: 'জানুয়ারির শেষ শুক্রবার — দূর থেকে আসা প্রাক্তন ছাত্রীদের জন্য সুবিধাজনক',
+    subtitle: 'জানুয়ারির শেষ শুক্রবার — দূর থেকে আসা প্রাক্তন শিক্ষার্থীদের জন্য সুবিধাজনক',
     eventDate: '2027-01-29',
     feeAmount: null,
     location: '',
@@ -955,7 +955,7 @@ export function exportRegistrationsCsv(rows: StudentRegistration[]): void {
         row.presentAddress,
         row.occupation,
         row.memoryNote,
-        row.showNamePublicly ? 'নাম প্রকাশিত' : 'গোপন (প্রাক্তন ছাত্রী)',
+        row.showNamePublicly ? 'নাম প্রকাশিত' : 'গোপন (প্রাক্তন শিক্ষার্থী)',
         formattedDate,
       ]
         .map(escapeCsvCell)

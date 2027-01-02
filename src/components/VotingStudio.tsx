@@ -61,7 +61,7 @@ const TAB_CONFIGS: readonly TabConfig[] = [
   {
     id: 'date',
     label: 'পুনর্মিলনীর তারিখ',
-    prompt: 'সব ব্যাচের ছাত্রীদের জন্য সবচেয়ে সুবিধাজনক তারিখটি নির্বাচন করুন।',
+    prompt: 'সব ব্যাচের শিক্ষার্থীদের জন্য সবচেয়ে সুবিধাজনক তারিখটি নির্বাচন করুন।',
     emptyText: 'এখনো কোনো তারিখ প্রস্তাব করা হয়নি — প্রথম তারিখটি আপনিই যোগ করুন।',
     officialKey: 'officialDate',
   },
@@ -124,14 +124,14 @@ function GoogleMark() {
 function buildVoterMeta(reg: StudentRegistration): CastVoteVoterMeta {
   if (reg.showNamePublicly) {
     return {
-      voterName: reg.fullName.trim().slice(0, 80) || 'প্রাক্তন ছাত্রী',
+      voterName: reg.fullName.trim().slice(0, 80) || 'প্রাক্তন শিক্ষার্থী',
       voterNickName: (reg.nickName ?? '').trim().slice(0, 50),
       voterBatch: reg.batch,
       voterPhotoURL: sanitizeHttpsUrl(reg.photoURL),
     };
   }
   return {
-    voterName: 'প্রাক্তন ছাত্রী',
+    voterName: 'প্রাক্তন শিক্ষার্থী',
     voterNickName: '',
     voterBatch: reg.batch,
     voterPhotoURL: '',
@@ -947,7 +947,7 @@ export function VotingStudio({
                                     <VoterAvatar
                                       key={`${vote.uid}_${vote.optionId}`}
                                       photoURL={vote.voterPhotoURL}
-                                      name={vote.voterName || 'প্রাক্তন ছাত্রী'}
+                                      name={vote.voterName === 'প্রাক্তন ছাত্রী' ? 'প্রাক্তন শিক্ষার্থী' : vote.voterName || 'প্রাক্তন শিক্ষার্থী'}
                                       size="xs"
                                       ring
                                     />
@@ -992,7 +992,7 @@ export function VotingStudio({
                                     const displayName =
                                       vote.voterName.trim().length > 0 && vote.voterName.trim() !== 'Alumna'
                                         ? vote.voterName.trim()
-                                        : 'প্রাক্তন ছাত্রী';
+                                        : 'প্রাক্তন শিক্ষার্থী';
                                     const nick = vote.voterNickName.trim();
                                     return (
                                       <li

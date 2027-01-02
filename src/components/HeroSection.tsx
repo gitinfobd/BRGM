@@ -204,7 +204,7 @@ export default function HeroSection({
           </h1>
 
           <p className="mt-4 max-w-xl font-bn text-[16px] sm:text-[17px] leading-[1.75] text-ink/90">
-            দাখিল ২০০৭ থেকে ২০২৭ — দুই দশকের সকল প্রাক্তন ও বর্তমান ছাত্রীদের একই মঞ্চে
+            দাখিল ২০০৭ থেকে ২০২৭ — দুই দশকের সকল প্রাক্তন ও বর্তমান শিক্ষার্থীদের একই মঞ্চে
             একত্রিত হওয়ার আন্তরিক আহ্বান। নিজের ডিজিটাল পাস সংগ্রহ করুন এবং স্বচ্ছ ভোটিংয়ে
             তারিখ, ফি ও স্থান নির্ধারণ করুন।
           </p>
@@ -333,7 +333,7 @@ export default function HeroSection({
                   {toBengaliDigits(registeredCount)}
                 </p>
                 <p className="mt-1.5 font-bn text-[11px] font-medium leading-tight text-muted">
-                  মোট নিবন্ধিত ছাত্রী
+                  মোট নিবন্ধিত শিক্ষার্থী
                 </p>
               </div>
               <div className="px-2.5 py-4 text-center sm:px-4">

@@ -230,9 +230,9 @@ async function renderPassPng(registration: StudentRegistration): Promise<Blob | 
   // Student identity block
   ctx.fillStyle = '#E6C98C';
   ctx.font = '600 15px "Hind Siliguri", system-ui, sans-serif';
-  ctx.fillText('নিবন্ধিত ছাত্রী', 88, 238);
+  ctx.fillText('নিবন্ধিত শিক্ষার্থী', 88, 238);
 
-  const safeName = registration.fullName.trim() || 'প্রাক্তন ছাত্রী';
+  const safeName = registration.fullName.trim() || 'প্রাক্তন শিক্ষার্থী';
   const nameSize = fitTextSingleLine(
     ctx,
     safeName,
@@ -562,7 +562,7 @@ export default function ReunionPassCard({
               <span>
                 {registration.showNamePublicly
                   ? 'ব্যাচ ওয়ালে প্রদর্শিত'
-                  : 'প্রাক্তন ছাত্রী হিসেবে গোপন'}
+                  : 'প্রাক্তন শিক্ষার্থী হিসেবে গোপন'}
               </span>
             </p>
           </div>

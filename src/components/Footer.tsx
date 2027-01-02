@@ -54,7 +54,7 @@ export default function Footer() {
 
         <div className="mt-8 flex flex-col gap-2 border-t border-paper/15 pt-5 font-bn text-[12px] text-paper/75 sm:flex-row sm:items-center sm:justify-between">
           <p className="tabular-nums">
-            &copy; {new Date().getFullYear()} বেগম রোকেয়া গার্লস মাদ্রাসা প্রাক্তন ছাত্রী
+            &copy; {new Date().getFullYear()} বেগম রোকেয়া গার্লস মাদ্রাসা প্রাক্তন শিক্ষার্থী
             পুনর্মিলনী কমিটি।
           </p>
           <p>দাখিল ব্যাচ ২০০৭–২০২৭ · স্মৃতির প্রাঙ্গণ</p>

@@ -153,7 +153,7 @@ export default function BatchRollCall({
               id="batch-roll-heading"
               className="mt-2 font-bn-display text-[30px] sm:text-[40px] font-bold leading-[1.15] text-emerald [text-wrap:balance]"
             >
-              প্রাক্তন ছাত্রী ও স্মৃতিকথা ওয়াল
+              প্রাক্তন শিক্ষার্থী ও স্মৃতিকথা ওয়াল
             </h2>
             <p className="mt-2 font-bn text-[15px] leading-[1.6] text-muted">
               নাম, ডাকনাম, রেজিস্ট্রেশন কোড বা এলাকা দিয়ে সহপাঠীদের খুঁজুন — সবার তথ্য
@@ -390,10 +390,12 @@ export default function BatchRollCall({
             {filteredEntries.map((entry) => {
               const hasMemory = entry.memoryNote.trim().length > 0;
               const normalizedDisplayName =
-                entry.displayName === 'Alumna' || entry.displayName.trim().length === 0
-                  ? 'প্রাক্তন ছাত্রী'
+                entry.displayName === 'Alumna' ||
+                entry.displayName === 'প্রাক্তন ছাত্রী' ||
+                entry.displayName.trim().length === 0
+                  ? 'প্রাক্তন শিক্ষার্থী'
                   : entry.displayName;
-              const isPrivateName = normalizedDisplayName === 'প্রাক্তন ছাত্রী';
+              const isPrivateName = normalizedDisplayName === 'প্রাক্তন শিক্ষার্থী';
               const cleanNick = !isPrivateName ? entry.nickName.trim() : '';
 
               return (

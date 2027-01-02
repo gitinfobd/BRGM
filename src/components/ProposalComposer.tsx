@@ -83,7 +83,7 @@ const CATEGORY_COPY: Record<
   fee: {
     buttonLabel: 'নতুন চাঁদা / ফি প্রস্তাব করুন',
     heading: 'নতুন চাঁদা বা ফি প্রস্তাব করুন',
-    subtext: 'প্রত্যেক প্রাক্তন ছাত্রীর জন্য সামঞ্জস্যপূর্ণ চাঁদার পরিমাণ লিখুন',
+    subtext: 'প্রত্যেক প্রাক্তন শিক্ষার্থীর জন্য সামঞ্জস্যপূর্ণ চাঁদার পরিমাণ লিখুন',
   },
   spot: {
     buttonLabel: 'নতুন পিকনিক স্পট প্রস্তাব করুন',
@@ -142,7 +142,7 @@ function getUpcomingFridays(): { iso: string; shortLabel: string }[] {
 
 function buildPublicAuthorName(reg: StudentRegistration): string {
   if (!reg.showNamePublicly) {
-    return 'প্রাক্তন ছাত্রী';
+    return 'প্রাক্তন শিক্ষার্থী';
   }
   const full = reg.fullName.trim();
   const nick = (reg.nickName ?? '').trim();
@@ -150,7 +150,7 @@ function buildPublicAuthorName(reg: StudentRegistration): string {
     const combined = `${full} (${nick})`;
     return combined.length <= 80 ? combined : full.slice(0, 80);
   }
-  return full.slice(0, 80) || 'প্রাক্তন ছাত্রী';
+  return full.slice(0, 80) || 'প্রাক্তন শিক্ষার্থী';
 }
 
 function isSafeEnter(e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): boolean {
@@ -384,7 +384,7 @@ export function ProposalComposer({
 
   const publicPreviewName = studentRegistration
     ? buildPublicAuthorName(studentRegistration)
-    : 'প্রাক্তন ছাত্রী';
+    : 'প্রাক্তন শিক্ষার্থী';
 
   return (
     <div id={`proposal-composer-${category}`} className="space-y-3">
@@ -416,7 +416,7 @@ export function ProposalComposer({
               আপনার পছন্দের অপশন তালিকায় নেই?
             </p>
             <p className="text-xs leading-relaxed text-muted">
-              {copy.buttonLabel} — সকল নিবন্ধিত প্রাক্তন ছাত্রী এটি দেখতে ও ভোট দিতে পারবেন।
+              {copy.buttonLabel} — সকল নিবন্ধিত প্রাক্তন শিক্ষার্থী এটি দেখতে ও ভোট দিতে পারবেন।
             </p>
           </div>
 

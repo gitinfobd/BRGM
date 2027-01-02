@@ -28,7 +28,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://brgm.vercel.app';
 const SITE_TITLE =
   'বেগম রোকেয়া গার্লস মাদ্রাসা পুনর্মিলনী | BEGOM ROKEYA GIRLS MADRASAH REUNION (দাখিল ২০০৭–২০২৭)';
 const SITE_DESCRIPTION =
-  'বেগম রোকেয়া গার্লস মাদ্রাসার দাখিল ২০০৭ থেকে ২০২৭ পর্যন্ত ২১টি ব্যাচের প্রাক্তন ও বর্তমান ছাত্রীদের অফিসিয়াল পুনর্মিলনী পোর্টাল। নিবন্ধন সম্পন্ন করে ডিজিটাল পাস সংগ্রহ করুন এবং তারিখ, চাঁদা ও পিকনিক স্পট নির্ধারণে ভোট দিন।';
+  'বেগম রোকেয়া গার্লস মাদ্রাসার দাখিল ২০০৭ থেকে ২০২৭ পর্যন্ত ২১টি ব্যাচের প্রাক্তন ও বর্তমান শিক্ষার্থীদের অফিসিয়াল পুনর্মিলনী পোর্টাল। নিবন্ধন সম্পন্ন করে ডিজিটাল পাস সংগ্রহ করুন এবং তারিখ, চাঁদা ও পিকনিক স্পট নির্ধারণে ভোট দিন।';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -82,7 +82,7 @@ const EVENT_JSON_LD = {
   '@type': 'Event',
   name: 'BEGOM ROKEYA GIRLS MADRASAH REUNION | বেগম রোকেয়া গার্লস মাদ্রাসা পুনর্মিলনী (দাখিল ২০০৭–২০২৭)',
   description:
-    'বেগম রোকেয়া গার্লস মাদ্রাসার দাখিল ২০০৭ থেকে ২০২৭ পর্যন্ত ২১টি ব্যাচের প্রাক্তন ও বর্তমান ছাত্রীদের মিলনমেলা।',
+    'বেগম রোকেয়া গার্লস মাদ্রাসার দাখিল ২০০৭ থেকে ২০২৭ পর্যন্ত ২১টি ব্যাচের প্রাক্তন ও বর্তমান শিক্ষার্থীদের মিলনমেলা।',
   eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
   eventStatus: 'https://schema.org/EventScheduled',
   startDate: '2027-01-15',

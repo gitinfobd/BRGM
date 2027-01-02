@@ -366,7 +366,7 @@ export function AdminAuthGate({
                   <ShieldIcon size={18} className="mt-0.5 shrink-0 text-emerald" />
                   <div className="min-w-0 space-y-1.5 text-sm">
                     <h2 className="font-semibold text-emerald-deep">
-                      আপনি ছাত্রী অ্যাকাউন্ট হিসেবে লগইন আছেন
+                      আপনি সাধারণ অ্যাকাউন্ট হিসেবে লগইন আছেন
                     </h2>
                     {signedInEmail ? (
                       <p className="text-xs text-ink/90 break-all">
@@ -432,7 +432,7 @@ export function AdminAuthGate({
                     ) : null}
                     {isUnverifiedMatchedAdmin ? (
                       <p className="text-xs leading-relaxed text-muted">
-                        ছাত্রীদের ব্যক্তিগত যোগাযোগের তথ্য দেখার আগে আপনার ইমেইল ভেরিফাই করা
+                        শিক্ষার্থীদের ব্যক্তিগত যোগাযোগের তথ্য দেখার আগে আপনার ইমেইল ভেরিফাই করা
                         প্রয়োজন। সবচেয়ে সহজ উপায় হলো সাইন আউট করে{' '}
                         <span className="font-semibold text-ink">Google দিয়ে সাইন ইন করুন</span>{' '}
                         ব্যবহার করা অথবা নিচে ভেরিফিকেশন লিংক পাঠিয়ে নিশ্চিত করা।
@@ -659,7 +659,7 @@ export function AdminAuthGate({
         </section>
 
         <p className="mt-5 text-center text-[11px] text-muted">
-          কঠোর গোপনীয়তা নীতি: ছাত্রীদের মোবাইল নম্বর, ইমেইল ও ঠিকানা পাবলিক পেজে কখনো প্রদর্শিত হয় না।
+          কঠোর গোপনীয়তা নীতি: শিক্ষার্থীদের মোবাইল নম্বর, ইমেইল ও ঠিকানা পাবলিক পেজে কখনো প্রদর্শিত হয় না।
         </p>
       </div>
     </main>

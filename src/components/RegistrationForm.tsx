@@ -189,10 +189,10 @@ export default function RegistrationForm({
               },
               {
                 title: 'ভুয়া ভোট ও ডুপ্লিকেট প্রতিরোধ',
-                desc: 'প্রতিটি যাচাইকৃত ছাত্রী কেবল একবারই নিবন্ধন ও প্রতিটি বিভাগে একটি ভোট দিতে পারবেন।',
+                desc: 'প্রতিটি যাচাইকৃত শিক্ষার্থী কেবল একবারই নিবন্ধন ও প্রতিটি বিভাগে একটি ভোট দিতে পারবেন।',
               },
               {
-                title: 'স্বয়ংক্রিয় ছাত্রী / অ্যাডমিন শনাক্তকরণ',
+                title: 'স্বয়ংক্রিয় ব্যবহারকারী / অ্যাডমিন শনাক্তকরণ',
                 desc: 'কমিটির অনুমোদিত অ্যাকাউন্ট লগইন করলেই স্বয়ংক্রিয়ভাবে অ্যাডমিন প্যানেল চালু হবে।',
               },
             ].map((item) => (
@@ -527,7 +527,7 @@ export default function RegistrationForm({
               {isEditing ? 'নিবন্ধিত তথ্য হালনাগাদ' : 'অংশগ্রহণকারী নিবন্ধন পত্র'}
             </p>
             <h2 className="mt-1 font-bn-display text-[28px] sm:text-[34px] font-bold leading-[1.15] text-emerald">
-              {isEditing ? 'আপনার নিবন্ধন তথ্য পরিবর্তন করুন' : 'ছাত্রী রেজিস্ট্রেশন ফর্ম'}
+              {isEditing ? 'আপনার নিবন্ধন তথ্য পরিবর্তন করুন' : 'শিক্ষার্থী রেজিস্ট্রেশন ফর্ম'}
             </h2>
             <p className="mt-1.5 font-bn text-[15px] leading-[1.6] text-muted">
               ফর্মটি পূরণ করে সাথে সাথে সংগ্রহ করুন আপনার ডিজিটাল পাস।
@@ -585,7 +585,7 @@ export default function RegistrationForm({
                   setErrors((prev) => ({ ...prev, fullName: undefined }));
                 }
               }}
-              placeholder="যেমন: নুসরাত জাহান"
+              placeholder="যেমন: তানভীর আহমেদ / নুসরাত জাহান"
               aria-invalid={Boolean(errors.fullName)}
               aria-describedby={errors.fullName ? 'reg-full-name-error' : undefined}
               className={`mt-1.5 block min-h-[46px] w-full rounded-md border bg-ivory/60 px-3.5 py-2.5 font-bn text-[15px] text-ink placeholder:text-muted/65 transition-colors focus:border-emerald focus:bg-paper ${
@@ -993,7 +993,7 @@ export default function RegistrationForm({
             </strong>
             <span className="mt-0.5 block text-[12px] text-muted">
               টিক চিহ্ন তুলে দিলে ব্যাচ ওয়ালে ডাকনাম ও ছবি ছাড়াই কেবল{' '}
-              <em>&ldquo;প্রাক্তন ছাত্রী&rdquo;</em> দেখানো হবে। মোবাইল নম্বর ও ইমেইল{' '}
+              <em>&ldquo;প্রাক্তন শিক্ষার্থী&rdquo;</em> দেখানো হবে। মোবাইল নম্বর ও ইমেইল{' '}
               <strong>সর্বদা সম্পূর্ণ গোপন</strong> থাকবে।
             </span>
           </span>

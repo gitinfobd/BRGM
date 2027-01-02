@@ -84,7 +84,7 @@ const SETUP_STEPS: readonly SetupStep[] = [
     id: 'auth',
     title: '২. Google Sign-In চালু করুন',
     detail:
-      'Build → Authentication → Sign-in method থেকে শুধুমাত্র Google সাইন-ইন চালু করুন (ছাত্রী ও অ্যাডমিন উভয়ের জন্যই একই স্মার্ট লগইন; Anonymous Auth আর প্রয়োজন নেই)।',
+      'Build → Authentication → Sign-in method থেকে শুধুমাত্র Google সাইন-ইন চালু করুন (শিক্ষার্থী ও অ্যাডমিন উভয়ের জন্যই একই স্মার্ট লগইন; Anonymous Auth আর প্রয়োজন নেই)।',
     copyText:
       'Firebase Console (brgm2007) → Authentication → Sign-in method → Enable Google',
   },
@@ -99,7 +99,7 @@ const SETUP_STEPS: readonly SetupStep[] = [
     id: 'rules',
     title: '৪. সর্বশেষ firestore.rules পাবলিশ করুন',
     detail:
-      'প্রজেক্টের সর্বশেষ firestore.rules ফাইলটি Firestore Database → Rules-এ পেস্ট করে পাবলিশ করুন। এতে directory, poll_options, poll_votes ও reunion_config সবার জন্য স্বচ্ছভাবে পাঠযোগ্য থাকবে, কিন্তু ছাত্রীদের মোবাইল/ইমেইল ও registrations/{uid} শুধু নিজ ছাত্রী ও অনুমোদিত অ্যাডমিনের কাছেই সুরক্ষিত থাকবে।',
+      'প্রজেক্টের সর্বশেষ firestore.rules ফাইলটি Firestore Database → Rules-এ পেস্ট করে পাবলিশ করুন। এতে directory, poll_options, poll_votes ও reunion_config সবার জন্য স্বচ্ছভাবে পাঠযোগ্য থাকবে, কিন্তু শিক্ষার্থীদের মোবাইল/ইমেইল ও registrations/{uid} শুধু নিজ শিক্ষার্থী ও অনুমোদিত অ্যাডমিনের কাছেই সুরক্ষিত থাকবে।',
     copyText: 'firebase deploy --only firestore:rules --project brgm2007',
   },
 ];
@@ -517,7 +517,7 @@ export function AdminDashboard({
           className="grid grid-cols-2 lg:grid-cols-4 overflow-hidden rounded-2xl border border-line bg-paper shadow-paper"
         >
           <div className="border-b border-r border-line p-4 sm:p-5 lg:border-b-0">
-            <p className="text-xs font-semibold text-muted">মোট নিবন্ধিত ছাত্রী</p>
+            <p className="text-xs font-semibold text-muted">মোট নিবন্ধিত শিক্ষার্থী</p>
             <p className="mt-1.5 font-bn-display text-3xl sm:text-4xl font-bold text-emerald-deep tabular-nums leading-none">
               {dataLoading ? '—' : toBengaliDigits(registrations.length)}
             </p>
@@ -669,7 +669,7 @@ export function AdminDashboard({
                 <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
                   <div className="relative flex-1 min-w-0">
                     <label htmlFor="admin-search-input" className="sr-only">
-                      নিবন্ধিত ছাত্রী খুঁজুন
+                      নিবন্ধিত শিক্ষার্থী খুঁজুন
                     </label>
                     <SearchIcon
                       size={16}
@@ -735,7 +735,7 @@ export function AdminDashboard({
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-3 text-xs text-muted">
                 <p className="tabular-nums">
                   মোট <strong className="text-ink">{toBengaliDigits(registrations.length)}</strong> জন
-                  নিবন্ধিত ছাত্রীর মধ্যে{' '}
+                  নিবন্ধিত শিক্ষার্থীর মধ্যে{' '}
                   <strong className="text-ink">{toBengaliDigits(filteredRegistrations.length)}</strong> জন
                   দেখানো হচ্ছে
                   {selectedBatch !== 'all'
@@ -758,7 +758,7 @@ export function AdminDashboard({
               {/* Table */}
               {dataLoading ? (
                 <div className="py-16 text-center text-sm text-muted">
-                  নিবন্ধিত ছাত্রীদের তথ্য লোড হচ্ছে...
+                  নিবন্ধিত শিক্ষার্থীদের তথ্য লোড হচ্ছে...
                 </div>
               ) : filteredRegistrations.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-line bg-ivory/70 px-6 py-12 text-center">
@@ -770,7 +770,7 @@ export function AdminDashboard({
                   </h2>
                   <p className="mt-1.5 text-sm text-muted max-w-md mx-auto">
                     {registrations.length === 0
-                      ? 'প্রাক্তন ছাত্রীরা মূল পোর্টালে নিবন্ধন সম্পন্ন করলেই তাঁদের পূর্ণাঙ্গ তথ্য এখানে সাথে সাথে যুক্ত হবে।'
+                      ? 'প্রাক্তন শিক্ষার্থীরা মূল পোর্টালে নিবন্ধন সম্পন্ন করলেই তাঁদের পূর্ণাঙ্গ তথ্য এখানে সাথে সাথে যুক্ত হবে।'
                       : 'সার্চ লেখাটি পরিবর্তন করুন অথবা ব্যাচ ফিল্টার "সকল ব্যাচ"-এ ফিরিয়ে আনুন।'}
                   </p>
                   {registrations.length > 0 ? (
@@ -1249,7 +1249,7 @@ export function AdminDashboard({
                   onChange={(e) => {
                     updateDraft({ announcement: e.target.value });
                   }}
-                  placeholder="সকল ব্যাচের প্রাক্তন ছাত্রীদের উদ্দেশ্যে গুরুত্বপূর্ণ ঘোষণা লিখুন..."
+                  placeholder="সকল ব্যাচের প্রাক্তন শিক্ষার্থীদের উদ্দেশ্যে গুরুত্বপূর্ণ ঘোষণা লিখুন..."
                   className="w-full rounded-xl border border-line bg-ivory px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-brass focus:bg-paper focus:outline-none"
                 />
               </div>
@@ -1361,7 +1361,7 @@ export function AdminDashboard({
                       {items.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-line bg-ivory/70 px-4 py-6 text-center text-xs text-muted">
                           এই বিভাগে এখনো কোনো অপশন নেই। উপরের &ldquo;প্রাথমিক অপশন যুক্ত করুন&rdquo;
-                          বাটনে ক্লিক করুন অথবা ছাত্রীদের প্রস্তাবের অপেক্ষা করুন।
+                          বাটনে ক্লিক করুন অথবা শিক্ষার্থীদের প্রস্তাবের অপেক্ষা করুন।
                         </div>
                       ) : (
                         <div className="overflow-x-auto scroll-rail rounded-xl border border-line">
@@ -1412,7 +1412,7 @@ export function AdminDashboard({
                                     </td>
                                     <td className="px-3.5 py-3 whitespace-nowrap text-xs text-ink">
                                       <span className="font-medium">
-                                        {opt.createdByName || 'প্রাক্তন ছাত্রী'}
+                                        {opt.createdByName === 'প্রাক্তন ছাত্রী' ? 'প্রাক্তন শিক্ষার্থী' : opt.createdByName || 'প্রাক্তন শিক্ষার্থী'}
                                       </span>
                                       <span className="ml-1.5 text-muted tabular-nums">
                                         (ব্যাচ {toBengaliDigits(opt.createdByBatch)})

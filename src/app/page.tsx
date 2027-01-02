@@ -501,7 +501,7 @@ export default function HomePage() {
         {/* 3. Google Gate / Registration Form / Digital Pass */}
         <section
           id="register"
-          aria-label="ছাত্রী রেজিস্ট্রেশন ও ডিজিটাল পাস"
+          aria-label="শিক্ষার্থী রেজিস্ট্রেশন ও ডিজিটাল পাস"
           className="scroll-mt-24 py-14 sm:py-20"
         >
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">

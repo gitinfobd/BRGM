@@ -67,7 +67,7 @@ function getShortName(user: PortalAuthUser): string {
   if (email.length > 0) {
     return email.split('@')[0].slice(0, 14);
   }
-  return 'ছাত্রী';
+  return 'শিক্ষার্থী';
 }
 
 function UserAvatar({ user }: { user: PortalAuthUser }) {
@@ -216,12 +216,6 @@ export default function Header({
                   <span className="font-bn text-[13px] font-semibold text-emerald">
                     {getShortName(authUser)}
                   </span>
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full bg-emerald-soft px-1.5 py-0.5 font-bn text-[10px] font-semibold text-success"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-                    ছাত্রী
-                  </span>
                 </div>
                 <button
                   type="button"
@@ -296,19 +290,15 @@ export default function Header({
                           {authUser.displayName ?? getShortName(authUser)}
                         </p>
                         <p className="font-bn text-[11px] text-muted">
-                          {isAdmin ? 'অ্যাডমিন অ্যাকাউন্ট' : 'ছাত্রী অ্যাকাউন্ট'}
+                          {isAdmin ? 'অ্যাডমিন অ্যাকাউন্ট' : 'নিবন্ধিত অ্যাকাউন্ট'}
                         </p>
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 font-bn text-[11px] font-semibold ${
-                        isAdmin
-                          ? 'bg-brass-soft text-brass-ink border border-brass/50'
-                          : 'bg-emerald-soft text-success'
-                      }`}
-                    >
-                      {isAdmin ? 'অ্যাডমিন' : 'ছাত্রী'}
-                    </span>
+                    {isAdmin ? (
+                      <span className="shrink-0 rounded-full border border-brass/50 bg-brass-soft px-2.5 py-0.5 font-bn text-[11px] font-semibold text-brass-ink">
+                        অ্যাডমিন
+                      </span>
+                    ) : null}
                   </div>
 
                   {isAdmin ? (
